@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +6,7 @@ import '../../app/theme.dart';
 import '../../app/widgets.dart';
 import '../../core/providers.dart';
 import '../../core/sessions/session.dart';
+import '../../core/speech/export.dart';
 import '../../core/speech/transcription.dart';
 import 'transcript_view.dart';
 
@@ -40,6 +42,76 @@ class SessionScreen extends ConsumerWidget {
     if (context.mounted) Navigator.pop(context);
   }
 
+  Future<void> _rename(
+    BuildContext context,
+    WidgetRef ref,
+    Session session,
+    Person person,
+  ) async {
+    final name = await showTextSheet(
+      context,
+      title: 'Fix the name',
+      text: person.name,
+      isName: true,
+    );
+    if (name == null || name == person.name) return;
+    await ref.read(sessionsProvider.notifier).rename(session, person.id, name);
+  }
+
+  Widget _shareButton(BuildContext context, WidgetRef ref, Session session) =>
+      Press(
+        onTap: () => _share(context, ref, session),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(CupertinoIcons.share, size: 22),
+              const SizedBox(width: 6),
+              Text('Share', style: inter(17, weight: 600)),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _share(
+    BuildContext context,
+    WidgetRef ref,
+    Session session,
+  ) async {
+    Widget row(String title, String detail, ExportFormat format) => GroupRow(
+      title: title,
+      detail: detail,
+      onTap: () => Navigator.pop(context, format),
+    );
+    final format = await showAppSheet<ExportFormat>(
+      context,
+      title: 'Share transcript',
+      message:
+          'Choose a format, then where to send it. The recording is not '
+          'included.',
+      children: [
+        Group(
+          children: [
+            row('Text', 'Opens anywhere', ExportFormat.text),
+            row('Web page', 'Best for reading', ExportFormat.webPage),
+            row('Markdown', 'For notes apps', ExportFormat.markdown),
+          ],
+        ),
+      ],
+    );
+    if (format == null) return;
+    final store = ref.read(storeProvider);
+    final transcript = await store.loadTranscript(session.id);
+    if (transcript == null) return;
+    final file = await store.export(
+      exportName(session, format),
+      exportTranscript(session, transcript, format),
+    );
+    await ref.read(speechHostProvider).share(file.path, format.mimeType);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session =
@@ -49,19 +121,25 @@ class SessionScreen extends ConsumerWidget {
             ?.where((s) => s.id == this.session.id)
             .firstOrNull ??
         this.session;
-    final footer = _Details(session, onDelete: () => _delete(context, ref));
+    final ready = session.state == SessionState.ready;
+    final footer = _Details(
+      session,
+      onDelete: () => _delete(context, ref),
+      // While it is being written, the queue owns the saved details.
+      onRename: ready ? (p) => _rename(context, ref, session, p) : null,
+    );
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            const BackBar(),
+            BackBar(action: ready ? _shareButton(context, ref, session) : null),
             Expanded(
               child: AnimatedSwitcher(
                 duration: Duration(
                   milliseconds: reduceMotion(context) ? 0 : 240,
                 ),
-                child: session.state == SessionState.ready
+                child: ready
                     ? TranscriptView(session: session, footer: footer)
                     : _NotReady(session: session, footer: footer),
               ),
@@ -190,9 +268,14 @@ class _Ring extends StatelessWidget {
 
 /// Who agreed, and delete.
 class _Details extends StatelessWidget {
-  const _Details(this.session, {required this.onDelete});
+  const _Details(
+    this.session, {
+    required this.onDelete,
+    required this.onRename,
+  });
   final Session session;
   final VoidCallback onDelete;
+  final ValueChanged<Person>? onRename;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -207,6 +290,7 @@ class _Details extends StatelessWidget {
                 title: p.name,
                 detail: p.hasVoice ? 'Voice added' : 'No voice sample',
                 trailing: const Tick(),
+                onTap: onRename == null ? null : () => onRename!(p),
               ),
           ],
         ),

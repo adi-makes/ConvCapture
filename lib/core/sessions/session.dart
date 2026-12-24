@@ -26,6 +26,9 @@ class Person {
 
   bool get agreed => agreedAt != null;
 
+  Person named(String name) =>
+      Person(id: id, name: name, agreedAt: agreedAt, hasVoice: hasVoice);
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,

@@ -9,7 +9,7 @@
 | 1b. Speech model | Accuracy compared on a computer; speed and memory checked on the phone | Computer part done; phone part waiting |
 | 2. Recording | Consent with voice samples, recording and recovery survive a locked screen, a call and a force-close | Built. Locked screen, force-close and swiping away pass on the emulator; real voices and a real call need the phone |
 | 3. Transcription | A real discussion becomes an editable transcript with replay and search | Built. Works on the emulator with real meeting audio; phone speed and memory not measured |
-| 4. Speakers and sharing | A 3+ speaker session is named from the voice samples and shared | Not started |
+| 4. Speakers and sharing | A 3+ speaker session is named from the voice samples and shared | Built. Works on the emulator with a four-person meeting; real voices need the phone |
 | 5. Release | Signed APK; a non-technical person is set up in under 5 minutes | Not started |
 
 Phone checks: one short session for 1b, one before release. Everything else uses the emulator.
@@ -38,4 +38,5 @@ All free and on the phone.
 | 2026-12-24 | Android 10 or newer | Needed to detect a call silencing the microphone, so silence is never saved as if it were speech |
 | 2026-12-24 | Models are packed compressed and unpacked on first use | Smaller download; the speech engine needs real files. Uses about 1.2 GB of storage in total |
 | 2026-12-24 | Transcripts give way to a new recording | A phone may not manage both, and a lost recording cannot be repeated |
+| 2026-12-24 | Compare each two seconds with the voice samples, instead of separating speakers first | As accurate or better in our test, one model fewer, and works piece by piece, so it can resume |
 | 2026-12-24 | One folder of files per session; no database or router package | Easy recovery and complete deletion; four screens do not need more |

@@ -2,6 +2,7 @@ package app.convocapture
 
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -11,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -93,6 +95,18 @@ class MainActivity : FlutterActivity() {
             }
             "working" -> {
                 ProcessingService.show(applicationContext, call.arguments as Int?)
+                result.success(null)
+            }
+            "share" -> {
+                val file = File(call.argument<String>("path")!!)
+                val uri = FileProvider.getUriForFile(this, "$packageName.shared", file)
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType(call.argument<String>("type"))
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .putExtra(Intent.EXTRA_SUBJECT, file.nameWithoutExtension)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData.newRawUri(file.name, uri) // Lets the preview read it too.
+                startActivity(Intent.createChooser(send, null))
                 result.success(null)
             }
             "play" -> result.success(Player.play(call.argument<String>("path")!!, call.argument<Int>("ms")!!))

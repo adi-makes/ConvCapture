@@ -28,6 +28,8 @@ String _time(DateTime t) {
   return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'am' : 'pm'}';
 }
 
+String fullDate(DateTime t) => '${t.day} ${_months[t.month - 1]} ${t.year}';
+
 String dayName(DateTime t, DateTime now) {
   final days = DateTime.utc(
     now.year,

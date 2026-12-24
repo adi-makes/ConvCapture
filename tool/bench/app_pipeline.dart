@@ -1,5 +1,5 @@
 // Runs the app's own transcription code on the computer.
-// dart run tool/bench/app_pipeline.dart <wav> <model folder> <output.json>
+// dart run tool/bench/app_pipeline.dart <wav> <model folder> <output.json> [folder with one voice sample per person]
 // Also stops half way and resumes, and fails if that changes the text.
 import 'dart:convert';
 import 'dart:ffi';
@@ -19,12 +19,18 @@ Future<void> main(List<String> args) async {
       package!.resolve('../windows/x64/onnxruntime.dll').toFilePath(),
     );
   }
+  final voices = {
+    if (args.length > 3)
+      for (final f in Directory(args[3]).listSync().whereType<File>())
+        f.uri.pathSegments.last.split('.').first: f.path,
+  };
   final watch = Stopwatch()..start();
   Duration? half;
   final lines = <Line>[];
   await for (final piece in SherpaTranscriber().transcribe(
     args[0],
     modelDir: args[1],
+    voices: voices,
   )) {
     lines.addAll(piece.lines);
     if (half == null && piece.progress >= .5) half = piece.end;
@@ -42,6 +48,7 @@ Future<void> main(List<String> args) async {
       args[0],
       modelDir: args[1],
       from: saved,
+      voices: voices,
     ))
       ...piece.lines,
   ];

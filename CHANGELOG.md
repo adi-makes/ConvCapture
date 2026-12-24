@@ -2,6 +2,8 @@
 
 ## Unreleased
 ### Added
+- Speaker names on every line, matched to the voice samples people gave, with one-tap corrections
+- Sharing as text, web page or Markdown through Android's share sheet
 - English transcripts written on the phone, saved piece by piece and resumed after interruptions
 - Replay from any line, corrections, marked moments, and search inside transcripts
 - Consent screen: recording stays locked until everyone listed has agreed, with an optional spoken voice sample

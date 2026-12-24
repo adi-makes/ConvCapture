@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:convocapture/core/speech/leveled_audio.dart';
+import 'package:convocapture/core/speech/speaker_namer.dart';
 import 'package:convocapture/core/speech/transcript.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,6 +17,43 @@ void main() {
     expect(lines.map((l) => l.text), ['Hello there.', 'We can. Yes.', 'No']);
     expect(lines[1].start, const Duration(milliseconds: 11500));
     expect(lines.last.end, const Duration(seconds: 16));
+  });
+
+  test('a change of speaker starts a new line, decided phrase by phrase', () {
+    final lines = linesFrom(
+      [' Shall', ' we', ' start', '?', ' Yes', '.', ' I', ' am', ' ready', '.'],
+      [0, .3, .6, .8, 1.0, 1.1, 1.3, 1.5, 1.8, 2.0],
+      start: Duration.zero,
+      end: const Duration(seconds: 3),
+      // One stray word inside the first question is outvoted.
+      speakerAt: (s) => s == .3 || s >= 1 ? 'b' : 'a',
+    );
+    expect(lines.map((l) => (l.speaker, l.text)), [
+      ('a', 'Shall we start?'),
+      ('b', 'Yes. I am ready.'),
+    ]);
+  });
+
+  test('a brief better match does not change the speaker', () {
+    expect(
+      steadyPath([
+        [.6, .1],
+        [.6, .1],
+        [.4, .45],
+        [.6, .1],
+        [.1, .6],
+        [.1, .6],
+      ], .1),
+      [0, 0, 0, 0, 1, 1],
+    );
+    expect(
+      steadyPath([
+        [.05, 0],
+        [.02, .01],
+      ], .3),
+      [null, null],
+    );
+    expect(steadyPath([], .1), isEmpty);
   });
 
   test('nothing heard gives no lines', () {

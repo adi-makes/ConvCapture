@@ -32,6 +32,14 @@ void main() {
     );
   });
 
+  test('only finished exports can be shared', () {
+    expect(
+      File('android/app/src/main/res/xml/shared_files.xml').readAsStringSync(),
+      isNot(contains(RegExp(r'path="(?!shared/")'))),
+    );
+    expect(manifest, contains(RegExp(r'\.shared"\s+android:exported="false"')));
+  });
+
   test('recordings are excluded from backups', () {
     expect(manifest, contains('android:allowBackup="false"'));
     expect(manifest, contains('android:dataExtractionRules='));

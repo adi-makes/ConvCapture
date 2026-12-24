@@ -205,6 +205,7 @@ class GroupRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.titleColor = Palette.black,
+    this.opens = true,
   });
 
   final String title;
@@ -212,6 +213,9 @@ class GroupRow extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
   final Color titleColor;
+
+  /// Whether a tap leads somewhere, rather than choosing this row.
+  final bool opens;
 
   @override
   Widget build(BuildContext context) {
@@ -232,7 +236,7 @@ class GroupRow extends StatelessWidget {
               ),
             ),
             if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-            if (onTap != null && trailing is! IconButton) ...[
+            if (onTap != null && opens && trailing is! IconButton) ...[
               const SizedBox(width: 8),
               const Icon(
                 CupertinoIcons.chevron_forward,
@@ -252,18 +256,22 @@ class GroupRow extends StatelessWidget {
 }
 
 class BackBar extends StatelessWidget {
-  const BackBar({super.key});
+  const BackBar({super.key, this.action});
+  final Widget? action;
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: Press(
-      label: 'Back',
-      onTap: () => Navigator.maybePop(context),
-      child: const SizedBox.square(
-        dimension: 48,
-        child: Icon(CupertinoIcons.chevron_back, size: 28),
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      Press(
+        label: 'Back',
+        onTap: () => Navigator.maybePop(context),
+        child: const SizedBox.square(
+          dimension: 48,
+          child: Icon(CupertinoIcons.chevron_back, size: 28),
+        ),
       ),
-    ),
+      ?action,
+    ],
   );
 }
 
@@ -505,4 +513,76 @@ class _Circle extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_Circle old) => old.origin != origin;
+}
+
+/// Asks for text, starting from [text]. Null if closed without saving.
+Future<String?> showTextSheet(
+  BuildContext context, {
+  required String title,
+  required String text,
+  bool isName = false,
+}) => showAppSheet<String>(
+  context,
+  title: title,
+  children: [_TextForm(text, isName: isName)],
+);
+
+class _TextForm extends StatefulWidget {
+  const _TextForm(this.text, {required this.isName});
+  final String text;
+  final bool isName;
+  @override
+  State<_TextForm> createState() => _TextFormState();
+}
+
+class _TextFormState extends State<_TextForm> {
+  late final _text = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextField(
+        controller: _text,
+        autofocus: true,
+        minLines: widget.isName ? 1 : 2,
+        maxLines: widget.isName ? 1 : 8,
+        maxLength: widget.isName ? 40 : null,
+        textCapitalization: widget.isName
+            ? TextCapitalization.words
+            : TextCapitalization.sentences,
+        style: inter(18, height: 1.45),
+        decoration: InputDecoration(
+          counterText: '',
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: const BorderSide(width: 2),
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      ListenableBuilder(
+        listenable: _text,
+        builder: (context, _) {
+          final text = _text.text.trim();
+          return PillButton(
+            'Save',
+            onTap: text.isEmpty ? null : () => Navigator.pop(context, text),
+          );
+        },
+      ),
+    ],
+  );
 }

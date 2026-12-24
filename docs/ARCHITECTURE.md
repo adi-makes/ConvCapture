@@ -1,6 +1,6 @@
 # Architecture
 
-**Built so far:** consent with voice samples, recording, crash recovery, transcription, replay, corrections, search and deletion. Speaker names and sharing are the agreed design for the coming phases.
+**Built so far:** consent with voice samples, recording, crash recovery, transcription, speaker names, replay, corrections, search, sharing and deletion.
 
 ## Layers
 ```
@@ -20,21 +20,22 @@ Screens talk to Riverpod notifiers. Notifiers use interfaces in `core/`, so test
 | `Transcriber` | Recording to timed lines | `SherpaTranscriber`: Parakeet through `sherpa_onnx` |
 | `SpeechHost` | Unpack the models, keep the phone working | `ProcessingService.kt`, `SpeechModels.kt` |
 | `Player` | Replay from any line | Android's MediaPlayer |
-| `SpeakerLabeler` | Who spoke when | Pyannote segmentation and CAM++ through `sherpa_onnx` |
+| `SpeakerNamer` | Which person is speaking each second | CAM++ through `sherpa_onnx`, inside the transcriber's isolate |
 | `SessionStore` | Save, list, recover, delete | One folder per session |
 
 ## Pipeline
 ```
-record to disk -> find speech (Silero VAD) -> separate speakers -> transcribe each piece -> join into turns -> save
+record to disk -> find speech (Silero VAD) -> transcribe each piece -> name each phrase -> split into lines -> save
 ```
 - Audio is 16 kHz mono PCM, about 1.9 MB a minute.
-- Processing starts after recording, in a worker isolate, one model in memory at a time.
+- Processing starts after recording, in a worker isolate, outside the UI isolate.
 - Speech detection and levelling follow tool/bench/bench.py exactly; change both together.
 - Finished pieces are saved as they complete, so a killed app continues where it stopped.
 - `TranscriptionNotifier` writes one transcript at a time, oldest first, and stops while a recording runs.
 - A recording that ends the app twice before its first saved piece is marked `failed` until someone taps Try again.
-- Voice samples name the speakers: each separated voice is compared with the samples using CAM++. A weak match stays "Unknown" instead of guessing.
-- The number of people who agreed is a hint for speaker separation, not a fixed count: some may stay silent.
+- Names: every second, two seconds of speech are compared with each voice sample. Changing speaker needs extra evidence (`steadyPath`), and a phrase goes to whoever has most of its words. A weak match stays "Unknown".
+- If anyone gave no sample, only clear matches are named, so their words are less often given to others.
+- Sharing writes one file to `files/shared/`, the only folder other apps can be given access to. It is replaced by the next share and removed at the next launch or when any conversation is deleted.
 
 ## Session folder
 ```
@@ -42,7 +43,7 @@ sessions/<id>/
   session.json      title, time, people and when each agreed, marks, state
   voices/           one short sample per person who gave one
   audio.wav         repaired on next launch if the app died while recording
-  transcript.json   lines (start, end, text, edited) and how far it got; speakers in phase 4
+  transcript.json   lines (start, end, text, speaker, edited) and how far it got
 ```
 States today: `consent` (a draft, nothing recorded), `recording`, `recorded` (waiting for its transcript, or getting it), `ready` and `failed`. JSON is written to a temporary file and then renamed, so a crash cannot leave half a file. Deleting a session deletes the folder.
 

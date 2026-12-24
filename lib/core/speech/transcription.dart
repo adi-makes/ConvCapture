@@ -144,6 +144,11 @@ class TranscriptionNotifier extends Notifier<Writing?> {
               store.audio(session.id).path,
               modelDir: models,
               from: written.doneUntil,
+              voices: {
+                for (final p in session.people)
+                  if (p.hasVoice) p.id: store.voice(session.id, p.id).path,
+              },
+              strict: session.people.any((p) => !p.hasVoice),
             ),
       );
       var ended = false;
@@ -190,18 +195,17 @@ class TranscriptionNotifier extends Notifier<Writing?> {
   }
 
   /// Saves a correction.
-  Future<void> edit(String id, int index, String text) async {
+  Future<void> edit(String id, int index, Line Function(Line) change) async {
     final store = ref.read(storeProvider);
     final transcript = await store.loadTranscript(id);
     if (transcript == null) return;
-    final old = transcript.lines[index];
     await store.saveTranscript(
       id,
       Transcript(
         doneUntil: transcript.doneUntil,
         lines: [
           ...transcript.lines.take(index),
-          Line(start: old.start, end: old.end, text: text, edited: true),
+          change(transcript.lines[index]),
           ...transcript.lines.skip(index + 1),
         ],
       ),

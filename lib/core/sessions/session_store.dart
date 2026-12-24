@@ -7,9 +7,12 @@ import 'session.dart';
 
 /// One folder per session: session.json, audio.wav, transcript.json, voices/.
 class SessionStore {
-  SessionStore(String filesDir) : _root = Directory('$filesDir/sessions');
+  SessionStore(String filesDir)
+    : _root = Directory('$filesDir/sessions'),
+      _exports = Directory('$filesDir/shared');
 
   final Directory _root;
+  final Directory _exports;
 
   Directory _dir(String id) => Directory('${_root.path}/$id');
   File _json(String id) => File('${_dir(id).path}/session.json');
@@ -65,6 +68,7 @@ class SessionStore {
   }
 
   Future<void> delete(String id) async {
+    await clearExports();
     final dir = _dir(id);
     if (await dir.exists()) await dir.delete(recursive: true);
   }
@@ -74,10 +78,23 @@ class SessionStore {
     if (await file.exists()) await file.delete();
   }
 
+  /// Writes a file for sharing. Only the latest one is kept, because the app
+  /// receiving it may read it later.
+  Future<File> export(String name, String content) async {
+    await clearExports();
+    await _exports.create(recursive: true);
+    return File('${_exports.path}/$name').writeAsString(content, flush: true);
+  }
+
+  Future<void> clearExports() async {
+    if (await _exports.exists()) await _exports.delete(recursive: true);
+  }
+
   /// Finished sessions, newest first. With [rescue], which is only safe at
   /// launch, recordings cut short by a crash are repaired and abandoned drafts
   /// removed, except [keepId], which is still in use.
   Future<List<Session>> loadAll({String? keepId, bool rescue = false}) async {
+    if (rescue) await clearExports();
     if (!await _root.exists()) return [];
     final sessions = <Session>[];
     await for (final entry in _root.list()) {

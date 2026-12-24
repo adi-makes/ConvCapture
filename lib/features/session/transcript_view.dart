@@ -81,32 +81,56 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
   Future<void> _fix(int index, Line line) async {
     await _player.pause();
     if (!mounted) return;
-    final text = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0x66000000),
-      barrierLabel: 'Close',
-      sheetAnimationStyle: AnimationStyle(
-        duration: Duration(milliseconds: reduceMotion(context) ? 0 : 500),
-        reverseDuration: Duration(
-          milliseconds: reduceMotion(context) ? 0 : 300,
-        ),
-        curve: appCurve,
-      ),
-      builder: (_) => _FixSheet(line.text),
+    final text = await showTextSheet(
+      context,
+      title: 'Fix the text',
+      text: line.text,
     );
     if (text == null || text == line.text) return;
     await ref
         .read(transcriptionProvider.notifier)
-        .edit(_session.id, index, text);
+        .edit(_session.id, index, (l) => l.withText(text));
+  }
+
+  Future<void> _name(int index, Line line) async {
+    final choice = await showAppSheet<({String? person})>(
+      context,
+      title: 'Who said this?',
+      message: line.text.length > 90
+          ? '${line.text.substring(0, 90)}…'
+          : line.text,
+      children: [
+        Group(
+          children: [
+            for (final p in _session.people)
+              GroupRow(
+                title: p.name,
+                opens: false,
+                trailing: p.id == line.speaker ? const Tick() : null,
+                onTap: () => Navigator.pop(context, (person: p.id)),
+              ),
+            GroupRow(
+              title: 'Not sure',
+              opens: false,
+              trailing: line.speaker == null ? const Tick() : null,
+              onTap: () => Navigator.pop(context, (person: null)),
+            ),
+          ],
+        ),
+      ],
+    );
+    if (choice == null || choice.person == line.speaker) return;
+    await ref
+        .read(transcriptionProvider.notifier)
+        .edit(_session.id, index, (l) => l.saidBy(choice.person));
   }
 
   @override
   Widget build(BuildContext context) {
     final transcript = ref.watch(transcriptProvider(_session.id)).value;
     if (transcript == null) return const SizedBox.expand();
-    final marked = {for (final m in _session.marks) ?transcript.lineAt(m)};
+    final marked = transcript.markedBy(_session.marks);
+    final names = {for (final p in _session.people) p.id: p.name};
     final shown = [
       for (var i = 0; i < transcript.lines.length; i++)
         if (!_markedOnly || marked.contains(i)) i,
@@ -179,6 +203,15 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
                   return _LineTile(
                     key: ValueKey(i),
                     line: line,
+                    name: names.isEmpty
+                        ? null
+                        : names[line.speaker] ?? 'Unknown',
+                    follows:
+                        names.isNotEmpty &&
+                        n > 0 &&
+                        shown[n - 1] == i - 1 &&
+                        transcript.lines[i - 1].speaker == line.speaker,
+                    onName: () => _name(i, line),
                     marked: marked.contains(i),
                     selected: i == _selected,
                     onPlay: () {
@@ -216,12 +249,22 @@ class _LineTile extends StatelessWidget {
   const _LineTile({
     super.key,
     required this.line,
+    required this.name,
+    required this.follows,
+    required this.onName,
     required this.marked,
     required this.selected,
     required this.onPlay,
     required this.onFix,
   });
   final Line line;
+
+  /// Null when nobody's name was saved.
+  final String? name;
+
+  /// The same person goes on speaking, so the name is not repeated.
+  final bool follows;
+  final VoidCallback onName;
   final bool marked;
   final bool selected;
   final VoidCallback onPlay;
@@ -242,49 +285,104 @@ class _LineTile extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (!follows || marked)
+          Row(
+            mainAxisAlignment: name == null
+                ? MainAxisAlignment.start
+                : MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (name != null)
+                Flexible(
+                  child: Press(
+                    onTap: onName,
+                    shrink: false,
+                    label: 'Said by $name. Change',
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minHeight: 48,
+                        minWidth: 56,
+                      ),
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                      alignment: Alignment.bottomLeft,
+                      child: Text(
+                        name!,
+                        style: inter(
+                          15,
+                          weight: 600,
+                          color: line.speaker == null
+                              ? Palette.gray
+                              : Palette.black,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              // The time also plays the line, but the text says so already.
+              ExcludeSemantics(
+                child: Press(
+                  onTap: onPlay,
+                  shrink: false,
+                  child: Container(
+                    constraints: BoxConstraints(
+                      minHeight: name == null ? 36 : 48,
+                    ),
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (marked) ...[
+                          const Icon(
+                            CupertinoIcons.bookmark_fill,
+                            size: 14,
+                            color: Palette.green,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          clock(line.start),
+                          style: inter(
+                            15,
+                            weight: marked ? 600 : 400,
+                            color: marked ? Palette.green : Palette.gray,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         Press(
           onTap: onPlay,
           shrink: false,
           label:
-              '${marked ? 'Marked. ' : ''}${line.text}. '
+              '${marked ? 'Marked. ' : ''}${line.text} '
               'Play from ${clock(line.start)}',
           child: Container(
             constraints: const BoxConstraints(minHeight: 48),
-            padding: EdgeInsets.fromLTRB(12, 10, 12, selected ? 0 : 10),
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (marked) ...[
-                      const Icon(
-                        CupertinoIcons.bookmark_fill,
-                        size: 14,
-                        color: Palette.green,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      clock(line.start),
-                      style: inter(
-                        15,
-                        weight: marked ? 600 : 400,
-                        color: marked ? Palette.green : Palette.gray,
-                      ),
-                    ),
-                  ],
-                ),
-                Text(line.text, style: inter(18, height: 1.45)),
-              ],
+            padding: EdgeInsets.fromLTRB(
+              12,
+              follows && !marked ? 8 : 0,
+              12,
+              selected ? 0 : 10,
             ),
+            width: double.infinity,
+            child: Text(line.text, style: inter(18, height: 1.45)),
           ),
         ),
         if (selected)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: LinkButton('Fix the text', onTap: onFix),
+            child: Wrap(
+              spacing: 20,
+              children: [
+                LinkButton('Fix the text', onTap: onFix),
+                if (name != null) LinkButton('Change name', onTap: onName),
+              ],
+            ),
           ),
       ],
     ),
@@ -435,60 +533,5 @@ class _PlayerBar extends StatelessWidget {
         ),
       ),
     ),
-  );
-}
-
-class _FixSheet extends StatefulWidget {
-  const _FixSheet(this.text);
-  final String text;
-  @override
-  State<_FixSheet> createState() => _FixSheetState();
-}
-
-class _FixSheetState extends State<_FixSheet> {
-  late final _text = TextEditingController(text: widget.text);
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AppSheet(
-    title: 'Fix the text',
-    children: [
-      TextField(
-        controller: _text,
-        autofocus: true,
-        minLines: 2,
-        maxLines: 8,
-        textCapitalization: TextCapitalization.sentences,
-        style: inter(18, height: 1.45),
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: const BorderSide(width: 2),
-          ),
-        ),
-      ),
-      const SizedBox(height: 12),
-      ListenableBuilder(
-        listenable: _text,
-        builder: (context, _) {
-          final text = _text.text.trim();
-          return PillButton(
-            'Save',
-            onTap: text.isEmpty ? null : () => Navigator.pop(context, text),
-          );
-        },
-      ),
-    ],
   );
 }

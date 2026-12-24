@@ -77,6 +77,8 @@ class FakeTranscriber implements Transcriber {
   StreamController<Piece>? _events;
   String? path;
   Duration? from;
+  Map<String, String> voices = const {};
+  bool? strict;
   Duration _at = Duration.zero;
   bool get running => _events != null;
 
@@ -85,21 +87,30 @@ class FakeTranscriber implements Transcriber {
     String wavPath, {
     required String modelDir,
     Duration from = Duration.zero,
+    Map<String, String> voices = const {},
+    bool strict = false,
   }) {
     path = wavPath;
+    this.voices = voices;
+    this.strict = strict;
     this.from = _at = from;
     return (_events = StreamController<Piece>(
       onCancel: () => _events = null,
     )).stream;
   }
 
-  void piece(int endSeconds, String text, {double progress = 1}) {
+  void piece(
+    int endSeconds,
+    String text, {
+    double progress = 1,
+    String? speaker,
+  }) {
     final end = Duration(seconds: endSeconds);
     _events!.add(
       Piece(
         end: end,
         progress: progress,
-        lines: [Line(start: _at, end: end, text: text)],
+        lines: [Line(start: _at, end: end, text: text, speaker: speaker)],
       ),
     );
     _at = end;
@@ -110,6 +121,9 @@ class FakeTranscriber implements Transcriber {
 }
 
 class FakeSpeechHost implements SpeechHost {
+  String? shared;
+  @override
+  Future<void> share(String path, String mimeType) async => shared = path;
   @override
   Future<String> modelDir() async => 'models';
   @override

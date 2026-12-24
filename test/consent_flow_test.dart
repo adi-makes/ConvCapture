@@ -35,6 +35,13 @@ class MemoryStore extends SessionStore {
   Future<List<Session>> loadAll({String? keepId, bool rescue = false}) async =>
       sessions.values.where((s) => s.finished).toList();
 
+  String? exported;
+  @override
+  Future<File> export(String name, String content) async {
+    exported = content;
+    return File(name);
+  }
+
   final transcripts = <String, Transcript>{};
   @override
   Future<void> saveTranscript(String id, Transcript t) async =>
@@ -62,6 +69,7 @@ void main() {
   late MemoryStore store;
   late FakeTranscriber transcriber;
   late FakePlayer player;
+  late FakeSpeechHost host;
 
   // Widget tests draw text in a blocky font unless Inter is loaded.
   setUpAll(() async {
@@ -76,6 +84,7 @@ void main() {
     store = MemoryStore();
     transcriber = FakeTranscriber();
     player = FakePlayer();
+    host = FakeSpeechHost();
     tester.view.physicalSize = const Size(393, 851);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -87,7 +96,7 @@ void main() {
           recorderProvider.overrideWithValue(recorder),
           storeProvider.overrideWithValue(store),
           transcriberProvider.overrideWithValue(transcriber),
-          speechHostProvider.overrideWithValue(FakeSpeechHost()),
+          speechHostProvider.overrideWithValue(host),
           playerProvider.overrideWithValue(player),
         ],
         child: const ConvoCaptureApp(),
@@ -180,6 +189,41 @@ void main() {
       final saved = store.transcripts.values.single.lines;
       expect(saved.first.text, 'So the hall is free.');
       expect(saved.last.edited, isTrue);
+
+      // Say who spoke, correct a name, and share.
+      await tester.ensureVisible(find.text('Unknown').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unknown').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Who said this?'), findsOneWidget);
+      await tester.tap(find.text('Meera').last);
+      await tester.pumpAndSettle();
+      expect(
+        store.transcripts.values.single.lines.first.speaker,
+        store.sessions.values.single.people.first.id,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Everyone who agreed'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Meera').last);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Meera').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Mira');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(store.sessions.values.single.people.first.name, 'Mira');
+      await tester.tap(find.text('Share'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Text'));
+      await tester.pumpAndSettle();
+      expect(store.exported, contains('Mira, 0:00\nSo the hall is free.'));
+      expect(host.shared, endsWith('.txt'));
     });
   }
 

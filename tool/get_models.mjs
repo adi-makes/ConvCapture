@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 const root = join(import.meta.dirname, '..');
 const cache = join(root, '.cache', 'dl');
 const out = join(root, 'assets', 'models', 'speech');
-const NEEDED = ['transcription', 'speech detection'];
+const NEEDED = ['transcription', 'speech detection', 'speaker recognition'];
 
 const sha256 = async (file) => {
   const hash = createHash('sha256');
@@ -20,7 +20,7 @@ const sha256 = async (file) => {
 const matches = async (file, sha) => existsSync(file) && (await sha256(file)) === sha;
 
 async function download(url, sha) {
-  const local = { 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2': 'v2-int8.tar.bz2' };
+  const local = { 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2': 'v2-int8.tar.bz2', '3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx': 'campplus.onnx' };
   const file = join(cache, local[basename(url)] ?? basename(url));
   if (await matches(file, sha)) return file;
   console.log(`Downloading ${basename(url)}`);

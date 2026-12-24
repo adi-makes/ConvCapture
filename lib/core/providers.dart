@@ -25,6 +25,21 @@ class SessionsNotifier extends AsyncNotifier<List<Session>> {
       .read(storeProvider)
       .loadAll(keepId: ref.read(currentSessionProvider)?.id, rescue: rescue);
 
+  /// Corrects the spelling of a name.
+  Future<void> rename(Session session, String personId, String name) async {
+    await ref
+        .read(storeProvider)
+        .save(
+          session.copyWith(
+            people: [
+              for (final p in session.people)
+                p.id == personId ? p.named(name) : p,
+            ],
+          ),
+        );
+    await refresh();
+  }
+
   Future<void> refresh() async => state = AsyncData(await _load());
 
   Future<void> delete(String id) async {

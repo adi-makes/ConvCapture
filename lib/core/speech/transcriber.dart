@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:sherpa_onnx/sherpa_onnx.dart';
 
 import 'leveled_audio.dart';
+import 'speaker_namer.dart';
 import 'transcript.dart';
 
 /// A finished stretch of audio.
@@ -24,14 +27,26 @@ class Piece {
 abstract interface class Transcriber {
   /// Transcribes the audio after [from]. Cancelling completes once the memory
   /// is released, which can take a few seconds.
+  ///
+  /// [voices] maps people to their voice samples. With [strict], only clear
+  /// matches are named; use it when someone gave no sample.
   Stream<Piece> transcribe(
     String wavPath, {
     required String modelDir,
     Duration from,
+    Map<String, String> voices,
+    bool strict,
   });
 }
 
-typedef _Job = ({SendPort reply, String wav, String models, Duration from});
+typedef _Job = ({
+  SendPort reply,
+  String wav,
+  String models,
+  Duration from,
+  Map<String, String> voices,
+  bool strict,
+});
 
 /// Parakeet v2 through sherpa-onnx, in its own isolate.
 class SherpaTranscriber implements Transcriber {
@@ -40,6 +55,8 @@ class SherpaTranscriber implements Transcriber {
     String wavPath, {
     required String modelDir,
     Duration from = Duration.zero,
+    Map<String, String> voices = const {},
+    bool strict = false,
   }) {
     final port = ReceivePort();
     final exited = Completer<void>();
@@ -65,7 +82,14 @@ class SherpaTranscriber implements Transcriber {
     events = StreamController<Piece>(
       onListen: () => Isolate.spawn(
         _work,
-        (reply: port.sendPort, wav: wavPath, models: modelDir, from: from),
+        (
+          reply: port.sendPort,
+          wav: wavPath,
+          models: modelDir,
+          from: from,
+          voices: voices,
+          strict: strict,
+        ),
         onError: port.sendPort,
         onExit: port.sendPort,
         debugName: 'transcriber',
@@ -88,8 +112,10 @@ Future<void> _work(_Job job) async {
 
   final audio = LeveledAudio(job.wav);
   OfflineRecognizer? recognizer;
+  SpeakerNamer? namer;
   try {
     initBindings();
+    if (job.voices.isNotEmpty) namer = _namer(job);
     final spans = joinSpans(_findSpeech(audio, job.models), audio.length);
     final total = spans.fold(0, (sum, s) => sum + s.$2 - s.$1);
     var done = 0;
@@ -102,12 +128,10 @@ Future<void> _work(_Job job) async {
       if (end <= job.from) continue;
       // Loaded only now, after speech detection has released its memory.
       recognizer ??= _recognizer(job.models);
+      final speech = audio.read(from, to);
       final stream = recognizer.createStream();
       try {
-        stream.acceptWaveform(
-          samples: audio.read(from, to),
-          sampleRate: sampleRate,
-        );
+        stream.acceptWaveform(samples: speech, sampleRate: sampleRate);
         recognizer.decode(stream);
         final result = recognizer.getResult(stream);
         job.reply.send(
@@ -119,6 +143,7 @@ Future<void> _work(_Job job) async {
               result.timestamps,
               start: _time(from),
               end: end,
+              speakerAt: namer?.name(speech),
             ),
           ),
         );
@@ -128,9 +153,32 @@ Future<void> _work(_Job job) async {
     }
   } finally {
     recognizer?.free();
+    namer?.free();
     audio.close();
     control.close();
   }
+}
+
+SpeakerNamer _namer(_Job job) {
+  final namer = SpeakerNamer(job.models, strict: job.strict);
+  for (final MapEntry(key: person, value: path) in job.voices.entries) {
+    // A lost sample must not cost anyone the transcript.
+    if (!File(path).existsSync()) continue;
+    final sample = LeveledAudio(path);
+    try {
+      // Only the speech: silence would blur the voice.
+      final speech = [
+        for (final (from, to) in _findSpeech(sample, job.models))
+          ...sample.read(from, min(to, sample.length)),
+      ];
+      if (speech.length >= sampleRate) {
+        namer.addVoice(person, Float32List.fromList(speech));
+      }
+    } finally {
+      sample.close();
+    }
+  }
+  return namer;
 }
 
 /// Whole milliseconds, as saved. Finer values would not equal the saved resume
