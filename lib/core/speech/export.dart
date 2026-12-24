@@ -95,7 +95,7 @@ String _markdown(Session s, List<_Turn> turns, String about, String? agreed) {
   String plain(String text) =>
       text.replaceAllMapped(RegExp(r'[\\`*_{}\[\]<>#|~]'), (m) => '\\${m[0]}');
   return [
-    '# ${s.title}',
+    '# ${plain(s.title)}',
     about,
     if (agreed != null) plain(agreed),
     '_${_note}_',

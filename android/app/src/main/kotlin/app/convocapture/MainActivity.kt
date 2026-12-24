@@ -110,6 +110,7 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "play" -> result.success(Player.play(call.argument<String>("path")!!, call.argument<Int>("ms")!!))
+            "playerSeek" -> result.success(Player.seek(call.argument<String>("path")!!, call.argument<Int>("ms")!!))
             "playerPause" -> {
                 Player.pause()
                 result.success(null)

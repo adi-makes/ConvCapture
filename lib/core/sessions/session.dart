@@ -41,6 +41,7 @@ class Session {
   const Session({
     required this.id,
     required this.createdAt,
+    this.name,
     this.state = SessionState.consent,
     this.people = const [],
     this.marks = const [],
@@ -52,6 +53,7 @@ class Session {
   factory Session.fromJson(Map<String, dynamic> j) => Session(
     id: j['id'] as String,
     createdAt: DateTime.parse(j['createdAt'] as String),
+    name: j['name'] as String?,
     state: SessionState.values.byName(j['state'] as String),
     people: [
       for (final p in j['people'] as List)
@@ -67,6 +69,9 @@ class Session {
 
   final String id;
   final DateTime createdAt;
+
+  /// Given by the user. Without one, the time is shown instead.
+  final String? name;
   final SessionState state;
   final List<Person> people;
 
@@ -88,6 +93,7 @@ class Session {
   bool get everyoneAgreed => people.isNotEmpty && people.every((p) => p.agreed);
 
   Session copyWith({
+    String? name,
     SessionState? state,
     List<Person>? people,
     List<Duration>? marks,
@@ -97,6 +103,7 @@ class Session {
   }) => Session(
     id: id,
     createdAt: createdAt,
+    name: name ?? this.name,
     state: state ?? this.state,
     people: people ?? this.people,
     marks: marks ?? this.marks,
@@ -108,6 +115,7 @@ class Session {
   Map<String, dynamic> toJson() => {
     'id': id,
     'createdAt': createdAt.toIso8601String(),
+    'name': name,
     'state': state.name,
     'people': [for (final p in people) p.toJson()],
     'marks': [for (final m in marks) m.inMilliseconds],

@@ -62,11 +62,43 @@
     {
       "role": "speaker recognition",
       "name": "3D-Speaker CAM++ English VoxCeleb",
-      "licence": "Apache-2.0 (confirm before release)",
+      "licence": "Apache-2.0",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
       "archive": {
         "sha256": "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
         "bytes": 29596979
+      }
+    },
+    {
+      "role": "following a sentence",
+      "name": "Zipformer 3.3M GigaSpeech",
+      "licence": "Apache-2.0",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+      "archive": {
+        "sha256": "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
+        "bytes": 17626723
+      },
+      "files": {
+        "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx": {
+          "as": "follow-encoder.int8.onnx",
+          "sha256": "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678",
+          "bytes": 4807159
+        },
+        "decoder-epoch-12-avg-2-chunk-16-left-64.onnx": {
+          "as": "follow-decoder.onnx",
+          "sha256": "f61ebd3eed3773a44d088d53dfae92dbb6aec4839f4dcaee2d402414741663a3",
+          "bytes": 1063189
+        },
+        "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx": {
+          "as": "follow-joiner.int8.onnx",
+          "sha256": "eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c",
+          "bytes": 163380
+        },
+        "tokens.txt": {
+          "as": "follow-tokens.txt",
+          "sha256": "fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53",
+          "bytes": 5006
+        }
       }
     }
   ]

@@ -9,6 +9,7 @@ import '../../app/widgets.dart';
 import '../../core/providers.dart';
 import '../../core/sessions/session.dart';
 import '../../core/speech/transcription.dart';
+import '../session/session_actions.dart';
 import '../session/session_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -73,26 +74,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         Group(
           children: [
             for (final s in sessions)
-              GroupRow(
-                title: s.title,
-                detail: switch (s.state) {
-                  SessionState.recorded =>
-                    s.id == writing
-                        ? 'Writing the transcript'
-                        : 'Waiting for its transcript',
-                  SessionState.failed => 'No transcript yet. Tap to try again',
-                  _ => s.names,
-                },
-                trailing: Text(
-                  roughLength(s.duration),
-                  style: inter(15, color: Palette.gray),
-                ),
-                onTap: () => Navigator.push(
-                  context,
-                  CupertinoPageRoute<void>(
-                    builder: (_) => SessionScreen(session: s),
-                  ),
-                ),
+              _Row(
+                session: s,
+                writing: s.id == writing,
+                onMore: () => showSessionActions(context, ref, s),
               ),
           ],
         ),
@@ -140,5 +125,53 @@ class _Search extends StatelessWidget {
         borderSide: const BorderSide(width: 2),
       ),
     ),
+  );
+}
+
+/// One conversation. Holding it opens the same choices as the three dots.
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.session,
+    required this.writing,
+    required this.onMore,
+  });
+  final Session session;
+  final bool writing;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: GestureDetector(
+          onLongPress: onMore,
+          excludeFromSemantics: true,
+          child: GroupRow(
+            title: session.title,
+            detail: switch (session.state) {
+              SessionState.recorded =>
+                writing
+                    ? 'Writing the transcript'
+                    : 'Waiting for its transcript',
+              SessionState.failed => 'No transcript yet. Tap to try again',
+              _ => session.names,
+            },
+            opens: false,
+            trailing: Text(
+              roughLength(session.duration),
+              style: inter(15, color: Palette.gray),
+            ),
+            onTap: () => Navigator.push(
+              context,
+              CupertinoPageRoute<void>(
+                builder: (_) => SessionScreen(session: session),
+              ),
+            ),
+          ),
+        ),
+      ),
+      MoreButton(label: 'More for ${session.title}', onTap: onMore),
+      const SizedBox(width: 4),
+    ],
   );
 }

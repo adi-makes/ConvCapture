@@ -6,6 +6,9 @@ typedef Playback = ({bool playing, Duration at});
 abstract interface class Player {
   /// Returns false if the recording cannot be played.
   Future<bool> play(String path, Duration from);
+
+  /// Moves without starting to play.
+  Future<void> seek(String path, Duration at);
   Future<void> pause();
   Future<void> close();
   Stream<Playback> get playback;
@@ -30,6 +33,11 @@ class NativePlayer implements Player {
   @override
   Future<bool> play(String path, Duration from) async => (await _channel
       .invokeMethod<bool>('play', {'path': path, 'ms': from.inMilliseconds}))!;
+  @override
+  Future<void> seek(String path, Duration at) => _channel.invokeMethod<bool>(
+    'playerSeek',
+    {'path': path, 'ms': at.inMilliseconds},
+  );
   @override
   Future<void> pause() => _channel.invokeMethod<void>('playerPause');
   @override

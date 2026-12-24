@@ -43,7 +43,7 @@ String dayName(DateTime t, DateTime now) {
 }
 
 extension SessionText on Session {
-  String get title => 'Conversation at ${_time(createdAt)}';
+  String get title => name ?? 'Conversation at ${_time(createdAt)}';
   String get names => people.isEmpty
       ? 'Names were not saved'
       : nameList(people.map((p) => p.name));

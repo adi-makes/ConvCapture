@@ -20,12 +20,23 @@ class SessionStore {
   File voice(String id, String personId) =>
       File('${_dir(id).path}/voices/$personId.wav');
 
+  Future<void> _last = Future.value();
+
+  /// One file at a time, so nothing is read while it is being replaced.
+  Future<T> _inTurn<T>(Future<T> Function() work) {
+    final result = _last.then((_) => work());
+    _last = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
   /// Writes to a temporary file first, so a crash cannot leave half a file.
-  Future<void> _write(File file, Object json) async {
+  Future<void> _write(File file, Object json) => _inTurn(() async {
     final temp = File('${file.path}.tmp');
     await temp.writeAsString(jsonEncode(json), flush: true);
     await temp.rename(file.path);
-  }
+  });
+
+  Future<String> _read(File file) => _inTurn(file.readAsString);
 
   Future<void> save(Session session) async {
     await Directory('${_dir(session.id).path}/voices').create(recursive: true);
@@ -41,8 +52,7 @@ class SessionStore {
   Future<Transcript?> loadTranscript(String id) async {
     try {
       return Transcript.fromJson(
-        jsonDecode(await _transcript(id).readAsString())
-            as Map<String, dynamic>,
+        jsonDecode(await _read(_transcript(id))) as Map<String, dynamic>,
       );
     } on FileSystemException {
       return null;
@@ -56,7 +66,7 @@ class SessionStore {
   Future<Session?> load(String id) async {
     try {
       return Session.fromJson(
-        jsonDecode(await _json(id).readAsString()) as Map<String, dynamic>,
+        jsonDecode(await _read(_json(id))) as Map<String, dynamic>,
       );
     } on FileSystemException {
       return null;

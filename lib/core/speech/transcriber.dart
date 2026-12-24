@@ -13,11 +13,15 @@ import 'transcript.dart';
 /// A finished stretch of audio.
 class Piece {
   const Piece({
-    required this.end,
+    required Duration this.end,
     required this.progress,
     this.lines = const [],
   });
-  final Duration end;
+
+  /// Still looking for speech: nothing to save yet.
+  const Piece.preparing(this.progress) : end = null, lines = const [];
+
+  final Duration? end;
 
   /// 0 to 1, for the whole recording.
   final double progress;
@@ -104,6 +108,9 @@ class SherpaTranscriber implements Transcriber {
   }
 }
 
+/// Finding speech takes about this much of the whole job.
+const _preparing = .2;
+
 Future<void> _work(_Job job) async {
   final control = ReceivePort();
   var stopped = false;
@@ -116,7 +123,18 @@ Future<void> _work(_Job job) async {
   try {
     initBindings();
     if (job.voices.isNotEmpty) namer = _namer(job);
-    final spans = joinSpans(_findSpeech(audio, job.models), audio.length);
+    var shown = 0;
+    final speech = _findSpeech(
+      audio,
+      job.models,
+      onProgress: (part) {
+        final percent = (part * _preparing * 100).floor();
+        if (percent == shown) return;
+        shown = percent;
+        job.reply.send(Piece.preparing(percent / 100));
+      },
+    );
+    final spans = capSpans(joinSpans(speech, audio.length), audio.quietest);
     final total = spans.fold(0, (sum, s) => sum + s.$2 - s.$1);
     var done = 0;
     for (final (from, to) in spans) {
@@ -137,7 +155,7 @@ Future<void> _work(_Job job) async {
         job.reply.send(
           Piece(
             end: end,
-            progress: done / total,
+            progress: _preparing + (1 - _preparing) * done / total,
             lines: linesFrom(
               result.tokens,
               result.timestamps,
@@ -187,7 +205,11 @@ Duration _time(int samples) =>
     Duration(milliseconds: samples * 1000 ~/ sampleRate);
 
 /// Settings match tool/bench/bench.py; see docs/MODELS.md before changing them.
-List<(int, int)> _findSpeech(LeveledAudio audio, String models) {
+List<(int, int)> _findSpeech(
+  LeveledAudio audio,
+  String models, {
+  void Function(double part)? onProgress,
+}) {
   final vad = VoiceActivityDetector(
     config: VadModelConfig(
       sileroVad: SileroVadModelConfig(
@@ -201,16 +223,27 @@ List<(int, int)> _findSpeech(LeveledAudio audio, String models) {
     bufferSizeInSeconds: 60,
   );
   final spans = <(int, int)>[];
+  var interrupted = false;
   void drain() {
     while (!vad.isEmpty()) {
       final speech = vad.front();
-      spans.add((speech.start, speech.start + speech.samples.length));
+      final end = speech.start + speech.samples.length;
+      if (interrupted && speech.start - spans.last.$2 < sampleRate) {
+        spans.last = (spans.last.$1, end); // The same stretch goes on.
+      } else {
+        spans.add((speech.start, end));
+      }
+      interrupted = false;
       vad.pop();
     }
   }
 
   const window = 512;
   const block = window * 250;
+  // The detector's own limit does not hold when nobody pauses, and it slows
+  // down with the length of a stretch: minutes of it take minutes.
+  const most = 25 * sampleRate;
+  var unbroken = 0;
   try {
     for (var at = 0; at < audio.length; at += block) {
       final end = at + block < audio.length ? at + block : audio.length;
@@ -219,7 +252,15 @@ List<(int, int)> _findSpeech(LeveledAudio audio, String models) {
         final to = i + window < samples.length ? i + window : samples.length;
         vad.acceptWaveform(Float32List.sublistView(samples, i, to));
         drain();
+        unbroken = vad.isDetected() ? unbroken + window : 0;
+        if (unbroken >= most) {
+          vad.flush();
+          drain();
+          interrupted = spans.isNotEmpty;
+          unbroken = 0;
+        }
       }
+      onProgress?.call(end / audio.length);
     }
     vad.flush();
     drain();

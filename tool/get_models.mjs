@@ -2,7 +2,7 @@
 // Archives already in .cache/dl are reused. Run once before a release build: node tool/get_models.mjs
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, copyFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 const root = join(import.meta.dirname, '..');
 const cache = join(root, '.cache', 'dl');
 const out = join(root, 'assets', 'models', 'speech');
-const NEEDED = ['transcription', 'speech detection', 'speaker recognition'];
+const NEEDED = ['transcription', 'speech detection', 'speaker recognition', 'following a sentence'];
 
 const sha256 = async (file) => {
   const hash = createHash('sha256');
@@ -38,15 +38,22 @@ async function install(model) {
     if (!(await matches(target, model.archive.sha256))) copyFileSync(await download(model.url, model.archive.sha256), target);
     return;
   }
-  const good = await Promise.all(Object.entries(model.files).map(([name, f]) => matches(join(out, name), f.sha256)));
+  const good = await Promise.all(Object.entries(model.files).map(([name, f]) => matches(join(out, f.as ?? name), f.sha256)));
   if (good.every(Boolean)) return;
   const archive = await download(model.url, model.archive.sha256);
   const names = Object.keys(model.files).map((n) => `${basename(model.url, '.tar.bz2')}/${n}`);
-  // Relative paths: GNU tar reads "D:" as a remote host.
-  const run = spawnSync('tar', ['-xjf', `../../../.cache/dl/${basename(archive)}`, '--strip-components=1', ...names], { cwd: out, stdio: 'inherit' });
-  if (run.status !== 0) throw new Error('Could not unpack the speech model');
-  for (const [name, f] of Object.entries(model.files)) {
-    if (!(await matches(join(out, name), f.sha256))) throw new Error(`${name} does not match its checksum`);
+  // Unpacked apart first: two models both have a "tokens.txt".
+  const temp = mkdtempSync(join(out, '..', 'unpack-'));
+  try {
+    // Relative paths: GNU tar reads "D:" as a remote host.
+    const run = spawnSync('tar', ['-xjf', `../../../.cache/dl/${basename(archive)}`, '--strip-components=1', ...names], { cwd: temp, stdio: 'inherit' });
+    if (run.status !== 0) throw new Error('Could not unpack a speech model');
+    for (const [name, f] of Object.entries(model.files)) {
+      if (!(await matches(join(temp, name), f.sha256))) throw new Error(`${name} does not match its checksum`);
+      renameSync(join(temp, name), join(out, f.as ?? name));
+    }
+  } finally {
+    rmSync(temp, { recursive: true });
   }
 }
 

@@ -6,6 +6,7 @@ Exact files, addresses and checksums: [tool/models.json](../tool/models.json). A
 |---|---|---|---|
 | Transcription | NVIDIA Parakeet TDT 0.6B v2, int8 | about 660 MB unpacked | CC-BY-4.0: credit NVIDIA in the app |
 | Finding speech | Silero VAD | 0.6 MB | MIT |
+| Following the sentence read at consent | Zipformer 3.3M GigaSpeech, int8 | 6 MB | Apache-2.0, stated in its README |
 | Recognising speakers | 3D-Speaker CAM++ | 30 MB | Apache-2.0, confirmed on its ModelScope page and in the 3D-Speaker project |
 | Runtime | sherpa-onnx | | Apache-2.0 |
 
@@ -22,6 +23,19 @@ One 17-minute meeting with four speakers (AMI ES2004a), on a laptop, using sherp
 
 That is a tie in practice. v2 was chosen because it is English-only and NVIDIA's own release.
 
+**Why not Whisper or Moonshine?** (same meeting and splitting, `tool/bench/models.py`)
+
+| Model | Near | Far | Speed on the laptop, far | Peak memory |
+|---|---|---|---|---|
+| **Parakeet v2 (ours)** | **17.5%** | **27.7%** | 18x real time | 1.56 GB |
+| Whisper small.en | 24.0% | 36.6% | 4x | 1.53 GB |
+| Whisper base.en | 24.7% | 40.0% | 13x | 1.02 GB |
+| Moonshine base | not measured | 42.3% | 23x | 0.96 GB |
+| Moonshine tiny | 28.8% | 48.3% | 32x | 0.76 GB |
+| Streaming Zipformer 20M | not measured | 69.2% | 39x | 0.58 GB |
+
+Parakeet makes a quarter fewer mistakes than the best Whisper tried, at the same memory and several times the speed. The small models would suit phones with little memory, at a clear cost in accuracy. Speeds are rough: other work was running.
+
 **How to split the audio** (Parakeet v2)
 
 | Method | Near | Far | Far words missed |
@@ -32,6 +46,10 @@ That is a tie in practice. v2 was chosen because it is English-only and NVIDIA's
 | Fixed 20-second pieces, no detector | 20.4% | 29.1% | 19.0% |
 
 **Decision:** even out the volume, widen each piece by a third of a second, and join pieces less than a second apart, up to 25 seconds. The app must do the same.
+
+**Never give the model more than 25 seconds.** Its memory grows with the length of a piece: 1.25 GB for 25 seconds, 2.1 GB for 60, 3.5 GB for 120. The speech detector's own 20-second limit does not hold when nobody pauses, and the detector slows down too. On 24 December a real 7-minute recording with a 4-minute stretch without a pause made Android end the app twice (2.6 and 2.9 GB), and its transcript took 6.5 minutes. With the detector restarted every 25 seconds and long stretches cut at their quietest moment, the same recording took 73 seconds and 1.50 GB. Accuracy on the test meeting is unchanged (28.2% wrong, names 81.8% right).
+
+**Following the read sentence** (`tool/bench/follow.dart`): in 24 trials with computer voices, half with added noise, all 13 words were followed every time, with unusual names misheard but skipped. With room noise at the level measured on the phone, 10 seconds of noise counted as 0.0 seconds of speech. Loudness alone does not work: that noise passed the old limit. Not yet measured with real voices.
 
 **Naming speakers from a voice sample** (CAM++; sample from close microphones, matched on the table microphone)
 
@@ -66,9 +84,31 @@ Repeat with `python tool/bench/speakers.py windows`, `known`, `auto` or `smooth`
 - Expect roughly one word in four to be wrong, missing or extra with a phone on the table in a lively group. It is better when people are close and take turns. The transcript is a readable draft, which is why editing and replay matter.
 - The test is strict. People talk over each other, and the reference includes half-words and asides that nobody would miss.
 - It is one meeting, and the splitting method was chosen on that same meeting. Real results will vary.
-- Memory peaked at 1.4 to 1.7 GB, including the test's own audio. Laptop speed was about 10 times faster than real time with several tests running together. **Phone speed and memory are not measured yet.**
+- Memory peaked at 1.4 to 1.7 GB, including the test's own audio. Laptop speed was about 10 times faster than real time with several tests running together.
+- **On a phone** (Nothing A059, 8 GB of RAM, Android 16, profile build, same far recording): about 2 minutes 10 seconds for 17 minutes, or 8 times faster than real time, and no slower with the screen off. Memory peaked at 1.49 GB. The battery sensor rose from 37 to 42 °C over two runs back to back, on USB power. Accuracy matched the laptop: 28.0% wrong words; names right for 91.6% of words when one person speaks and 80.5% overall.
 
 A tester had reported that another int8 file, Parakeet v3, loses most distant speech. Neither file tested here did.
+
+## Malayalam and Malayalam-English
+Version 1 is English only. This is where the free models stand, measured on 24 December 2026 with `tool/bench/languages.py`. 15 clips per language is a small sample: read it as a rough guide.
+
+| Model | Malayalam, read aloud: words / letters wrong | Malayalam-English: words / letters wrong | English words kept as English | English meeting, far: words wrong |
+|---|---|---|---|---|
+| Whisper Small Malayalam (vrclc) | **48.6% / 11.4%** | 83.7% / 48.7% | 0 of 81 | 42.0% |
+| Whisper Small Manglish (jona276) | 105.0% / 44.3% | 89.1% / 53.2% | 20 of 81 | 39.6% |
+| Parakeet v2 (in the app) | writes English letters | writes English letters | 27 of 81 | 31.9% |
+
+The last column uses plain 25-second blocks for every model, so Parakeet scores worse here than in the app (27.7%).
+
+- **None is good enough to ship for mixed conversation.** The Malayalam model is usable on clear, read Malayalam: most of its wrong words are one or two letters off. It never writes English in English letters.
+- The Whisper models sometimes get stuck repeating a syllable (1 to 3 clips in 15). Any version we ship must detect that.
+- Both ran at about real time on the laptop with two running at once, in full precision. A small int8 version should be faster, but was not measured. Whisper Medium Malayalam (thennal) was stopped: over 8 minutes for about 3 minutes of speech.
+- Plain Whisper Small wrote nothing usable in Malayalam (2 clips tried).
+- Parakeet given Malayalam writes a rough version in English letters, such as "Police Parayuna ... Photographer ... Criminal Case". The meaning is often lost, so the app should not be described as supporting Manglish.
+
+**About the test audio.** Malayalam is people reading sentences (FLEURS, CC BY 4.0). Malayalam-English is computer-made speech (CS-FLEURS, CC BY-NC 4.0, used only for testing), which sounds unnatural and is probably harder than real talk. No open recording of real Malayalam-English conversation was found: the [Manglish benchmark](https://huggingface.co/datasets/jona276/manglish-asr-benchmark) publishes only text. The word score is also harsh on the Manglish model, because it may write "police" where the answer has the same word in Malayalam letters. Real conversation is needed to decide.
+
+**Not tested:** [Whisper Small Malayalam v2](https://huggingface.co/sajilck/whisper-small-malayalam-v2) (Apache-2.0; its author reports 31.2% of words wrong and warns of lower accuracy on mixed speech) and IndicConformer (MIT). Both are free but need a Hugging Face sign-in and accepting their terms.
 
 ## Repeat the test
 The app's own code: `dart run tool/bench/app_pipeline.dart <wav> assets/models/speech <output.json> [voice samples folder]`.

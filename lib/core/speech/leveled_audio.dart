@@ -52,6 +52,23 @@ class LeveledAudio {
     return out;
   }
 
+  /// The middle of the quietest fifth of a second between two points.
+  int quietest(int from, int to) {
+    const step = sampleRate ~/ 20, width = 4;
+    final raw = _raw(from, to);
+    final energy = [
+      for (var at = 0; at + step <= raw.length; at += step)
+        raw.skip(at).take(step).fold(0.0, (sum, v) => sum + v * v),
+    ];
+    var best = 0;
+    var least = double.infinity;
+    for (var i = 0; i + width <= energy.length; i++) {
+      final sum = energy.skip(i).take(width).fold(0.0, (a, b) => a + b);
+      if (sum < least) (best, least) = (i, sum);
+    }
+    return from + (best + width ~/ 2) * step;
+  }
+
   void close() => _file.closeSync();
 }
 
@@ -74,4 +91,26 @@ List<(int, int)> joinSpans(List<(int, int)> spans, int length) {
     }
   }
   return joined;
+}
+
+/// Cuts stretches longer than 25 seconds where it is [quietest]. The speech
+/// model's memory grows with the length of what it hears: two minutes without
+/// a pause need 3.5 GB, and Android then ends the app. See docs/MODELS.md.
+List<(int, int)> capSpans(
+  List<(int, int)> spans,
+  int Function(int from, int to) quietest,
+) {
+  const most = 25 * sampleRate;
+  final capped = <(int, int)>[];
+  for (var (from, to) in spans) {
+    while (to - from > most) {
+      // Leaves at least five seconds for the last part.
+      final latest = min(from + most, to - 5 * sampleRate);
+      final cut = quietest(latest - 10 * sampleRate, latest);
+      capped.add((from, cut));
+      from = cut;
+    }
+    capped.add((from, to));
+  }
+  return capped;
 }

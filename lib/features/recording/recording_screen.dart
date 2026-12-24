@@ -28,6 +28,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   late final StreamSubscription<RecorderStatus> _listening;
   RecorderStatus _status = const RecorderStatus(active: true, recording: true);
   List<double> _levels = const [];
+  final _meter = SoundMeter();
   String? _toast;
   Timer? _toastTimer;
   bool _busy = false;
@@ -43,7 +44,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
       setState(() {
         _status = s;
         _levels = s.recording
-            ? [barHeight(s.level), ..._levels.take(13)]
+            ? [_meter.add(s.level), ..._levels.take(13)]
             : const [];
       });
     });

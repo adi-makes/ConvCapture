@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
@@ -35,6 +36,10 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
   /// The line last tapped or being heard.
   int? _selected;
   bool _markedOnly = false;
+
+  /// Where the finger is, or just was: the player needs a moment to follow.
+  Duration? _drag;
+  bool _dragging = false;
   String? _problem;
 
   Session get _session => widget.session;
@@ -48,6 +53,10 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
       final lines = ref.read(transcriptProvider(_session.id)).value;
       setState(() {
         _playback = p;
+        if (_drag case final to? when !_dragging) {
+          if ((p.at - to).abs() < const Duration(seconds: 1)) _drag = null;
+        }
+        if (_drag != null) return;
         if (p.playing) _selected = lines?.lineAt(p.at);
       });
     });
@@ -76,6 +85,25 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
           _playback.at >= _session.duration - const Duration(milliseconds: 300);
       _play(ended ? Duration.zero : _playback.at);
     }
+  }
+
+  void _slide(Duration to) => setState(() {
+    _dragging = true;
+    _drag = to;
+    _selected = ref.read(transcriptProvider(_session.id)).value?.lineAt(to);
+  });
+
+  Future<void> _drop(Duration to) async {
+    _dragging = false;
+    if (_playback.playing) {
+      await _play(to);
+    } else {
+      final path = ref.read(storeProvider).audio(_session.id).path;
+      await _player.seek(path, to);
+    }
+    // In case the player settles elsewhere, such as at the very end.
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (mounted && !_dragging) setState(() => _drag = null);
   }
 
   Future<void> _fix(int index, Line line) async {
@@ -234,7 +262,10 @@ class _TranscriptViewState extends ConsumerState<TranscriptView> {
           right: 14,
           bottom: 16 + bottom,
           child: _PlayerBar(
-            playback: _playback,
+            playing: _playback.playing,
+            at: _drag ?? _playback.at,
+            onSlide: _slide,
+            onDrop: _drop,
             length: _session.duration,
             problem: _problem,
             onToggle: _toggle,
@@ -451,12 +482,18 @@ class _Filter extends StatelessWidget {
 
 class _PlayerBar extends StatelessWidget {
   const _PlayerBar({
-    required this.playback,
+    required this.playing,
+    required this.at,
+    required this.onSlide,
+    required this.onDrop,
     required this.length,
     required this.problem,
     required this.onToggle,
   });
-  final Playback playback;
+  final bool playing;
+  final Duration at;
+  final ValueChanged<Duration> onSlide;
+  final ValueChanged<Duration> onDrop;
   final Duration length;
   final String? problem;
   final VoidCallback onToggle;
@@ -483,7 +520,7 @@ class _PlayerBar extends StatelessWidget {
           child: Row(
             children: [
               Press(
-                label: playback.playing ? 'Pause' : 'Play',
+                label: playing ? 'Pause' : 'Play',
                 onTap: onToggle,
                 child: Container(
                   width: 52,
@@ -493,7 +530,7 @@ class _PlayerBar extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    playback.playing
+                    playing
                         ? CupertinoIcons.pause_fill
                         : CupertinoIcons.play_fill,
                     size: 24,
@@ -501,29 +538,55 @@ class _PlayerBar extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 6),
               if (problem != null)
                 Expanded(child: Text(problem!, style: inter(15, weight: 600)))
               else ...[
                 Expanded(
-                  child: ExcludeSemantics(
-                    child: LinearProgressIndicator(
-                      value: length == Duration.zero
-                          ? 0
-                          : (playback.at.inMilliseconds / length.inMilliseconds)
-                                .clamp(0, 1),
-                      minHeight: 6,
-                      borderRadius: BorderRadius.circular(6),
-                      color: Palette.black,
-                      backgroundColor: Palette.fill,
+                  child: SliderTheme(
+                    data: const SliderThemeData(
+                      trackHeight: 6,
+                      activeTrackColor: Palette.black,
+                      inactiveTrackColor: Palette.line,
+                      thumbColor: Palette.black,
+                      overlayColor: Color(0x14000000),
+                      thumbShape: RoundSliderThumbShape(
+                        enabledThumbRadius: 9,
+                        pressedElevation: 0,
+                        elevation: 0,
+                      ),
+                      overlayShape: RoundSliderOverlayShape(overlayRadius: 24),
+                      trackShape: RoundedRectSliderTrackShape(),
+                    ),
+                    child: Slider(
+                      max: max(1, length.inMilliseconds.toDouble()),
+                      value: min(
+                        at.inMilliseconds,
+                        length.inMilliseconds,
+                      ).toDouble(),
+                      onChanged: (v) =>
+                          onSlide(Duration(milliseconds: v.round())),
+                      onChangeEnd: (v) =>
+                          onDrop(Duration(milliseconds: v.round())),
+                      semanticFormatterCallback: (v) =>
+                          clock(Duration(milliseconds: v.round())),
                     ),
                   ),
                 ),
-                const SizedBox(width: 14),
                 MediaQuery.withClampedTextScaling(
                   maxScaleFactor: 1.4,
-                  child: Text(
-                    clock(playback.at),
+                  child: Text.rich(
+                    TextSpan(
+                      text: clock(at),
+                      children: [
+                        TextSpan(
+                          text: '\n${clock(length)}',
+                          style: const TextStyle(color: Palette.gray),
+                        ),
+                      ],
+                    ),
+                    semanticsLabel: '${clock(at)} of ${clock(length)}',
+                    textAlign: TextAlign.end,
                     style: inter(15, weight: 500),
                   ),
                 ),

@@ -1,7 +1,15 @@
 # Changelog
 
 ## Unreleased
+### Fixed
+- Long stretches without a pause no longer make the phone run out of memory while writing a transcript
+- Transcript progress moves from the start instead of waiting at 0%
+- Room noise no longer counts as a voice sample or moves the sound bars
+
 ### Added
+- The sentence read at consent lights up word by word
+- Drag the player to any moment
+- Rename or delete a conversation from the list or its own screen
 - Speaker names on every line, matched to the voice samples people gave, with one-tap corrections
 - Sharing as text, web page or Markdown through Android's share sheet
 - English transcripts written on the phone, saved piece by piece and resumed after interruptions

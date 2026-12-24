@@ -9,6 +9,13 @@ object Player {
     private var path: String? = null
 
     fun play(file: String, ms: Int): Boolean {
+        if (!seek(file, ms)) return false
+        player?.start()
+        return true
+    }
+
+    /** Moves without starting to play. */
+    fun seek(file: String, ms: Int): Boolean {
         try {
             if (path != file) {
                 close()
@@ -19,7 +26,6 @@ object Player {
                 path = file
             }
             player?.seekTo(ms.toLong(), MediaPlayer.SEEK_CLOSEST)
-            player?.start()
             return true
         } catch (_: IOException) {
             close()

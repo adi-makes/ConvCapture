@@ -536,7 +536,14 @@ class _TextForm extends StatefulWidget {
 }
 
 class _TextFormState extends State<_TextForm> {
-  late final _text = TextEditingController(text: widget.text);
+  late final _text = TextEditingController.fromValue(
+    TextEditingValue(
+      text: widget.text,
+      selection: widget.isName
+          ? TextSelection(baseOffset: 0, extentOffset: widget.text.length)
+          : TextSelection.collapsed(offset: widget.text.length),
+    ),
+  );
 
   @override
   void dispose() {

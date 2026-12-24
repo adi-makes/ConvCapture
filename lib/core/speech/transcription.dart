@@ -6,11 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../audio/recorder.dart';
 import '../providers.dart';
 import '../sessions/session.dart';
+import 'sentence_follower.dart';
 import 'speech_host.dart';
 import 'transcriber.dart';
 import 'transcript.dart';
 
 final transcriberProvider = Provider<Transcriber>((_) => SherpaTranscriber());
+final sentenceFollowerProvider = Provider<SentenceFollower>(
+  (_) => SherpaFollower(),
+);
 final speechHostProvider = Provider<SpeechHost>((_) => NativeSpeechHost());
 
 /// A finished transcript. Refreshed after an edit.
@@ -105,18 +109,22 @@ class TranscriptionNotifier extends Notifier<Writing?> {
   }
 
   Future<void> retry(Session session) async {
-    await _save(session.copyWith(state: SessionState.recorded, attempts: 0));
+    await _set(session, SessionState.recorded);
     await next();
   }
 
-  Future<void> _save(Session session) async {
-    await ref.read(storeProvider).save(session);
-    await ref.read(sessionsProvider.notifier).refresh();
-  }
+  /// Changes only these details: the name may have been edited meanwhile.
+  Future<void> _set(Session session, SessionState state, {int attempts = 0}) =>
+      ref
+          .read(sessionsProvider.notifier)
+          .change(
+            session.id,
+            (s) => s.copyWith(state: state, attempts: attempts),
+          );
 
   Future<void> _write(Session session) async {
     if (session.attempts >= _maxAttempts) {
-      return _save(session.copyWith(state: SessionState.failed));
+      return _set(session, SessionState.failed);
     }
     final store = ref.read(storeProvider);
     final host = ref.read(speechHostProvider);
@@ -127,7 +135,7 @@ class TranscriptionNotifier extends Notifier<Writing?> {
       return released.future;
     };
     state = Writing(session.id);
-    await _save(session.copyWith(attempts: session.attempts + 1));
+    await _set(session, SessionState.recorded, attempts: session.attempts + 1);
     try {
       await host.working(0);
       final models = await Future.any<String?>([
@@ -164,13 +172,19 @@ class TranscriptionNotifier extends Notifier<Writing?> {
             break;
           }
           final piece = pieces.current;
+          final end = piece.end;
+          if (end == null) {
+            state = Writing(session.id, piece.progress);
+            await host.working(piece.progress);
+            continue;
+          }
           final first = written.doneUntil == Duration.zero;
           written = Transcript(
             lines: [...written.lines, ...piece.lines],
-            doneUntil: piece.end,
+            doneUntil: end,
           );
           await store.saveTranscript(session.id, written);
-          if (first) await store.save(session.copyWith(attempts: 0));
+          if (first) await _set(session, SessionState.recorded);
           state = Writing(session.id, piece.progress);
           await host.working(piece.progress);
         }
@@ -179,16 +193,16 @@ class TranscriptionNotifier extends Notifier<Writing?> {
         if (!ended) await pieces.cancel();
       }
       await store.saveTranscript(session.id, written);
-      await _save(session.copyWith(state: SessionState.ready, attempts: 0));
+      await _set(session, SessionState.ready);
     } on RecorderException {
-      await _save(session.copyWith(state: SessionState.failed));
+      await _set(session, SessionState.failed);
     } on StateError {
-      await _save(session.copyWith(state: SessionState.failed));
+      await _set(session, SessionState.failed);
     } on FileSystemException {
-      await _save(session.copyWith(state: SessionState.failed));
+      await _set(session, SessionState.failed);
     } finally {
       // Being interrupted by a recording is not a failure.
-      if (stopped.isCompleted) await _save(session.copyWith(attempts: 0));
+      if (stopped.isCompleted) await _set(session, SessionState.recorded);
       _stop = null;
       released.complete();
     }

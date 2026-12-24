@@ -261,6 +261,20 @@ void main() {
       );
     });
 
+    test('keep a name given while they are written', () async {
+      await recorded('1');
+      unawaited(writer().next());
+      await until(() => transcriber.running);
+      await container.read(sessionsProvider.notifier).rename('1', 'Hall');
+      transcriber
+        ..piece(5, 'One.')
+        ..finish();
+      await until(
+        () async => (await store.load('1'))!.state == SessionState.ready,
+      );
+      expect((await store.load('1'))!.name, 'Hall');
+    });
+
     test('leave nothing when deleted half way', () async {
       await recorded('1');
       unawaited(writer().next());

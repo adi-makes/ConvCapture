@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:convocapture/core/speech/leveled_audio.dart';
+import 'package:convocapture/core/speech/sentence_follower.dart';
 import 'package:convocapture/core/speech/speaker_namer.dart';
 import 'package:convocapture/core/speech/transcript.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +62,40 @@ void main() {
       linesFrom([], [], start: Duration.zero, end: const Duration(seconds: 1)),
       isEmpty,
     );
+  });
+
+  test('non-stop speech is cut at quiet moments, never over 25 seconds', () {
+    const s = sampleRate;
+    final parts = capSpans([
+      (0, 10 * s),
+      (20 * s, 306 * s),
+    ], (from, to) => (from + to) ~/ 2);
+    expect(parts.first, (0, 10 * s));
+    expect(parts[1].$1, 20 * s);
+    expect(parts.last.$2, 306 * s);
+    for (final (i, (from, to)) in parts.indexed) {
+      expect(to - from, inInclusiveRange(5 * s, 25 * s));
+      if (i > 1) expect(from, parts[i - 1].$2, reason: 'nothing is lost');
+    }
+  });
+
+  test('a read sentence is followed despite misheard names', () {
+    final script =
+        "I'm Anjali. I agree to this conversation being recorded and turned "
+                'into text.'
+            .split(' ');
+    int read(String heard) => wordsRead(heard, script);
+    expect(read(''), 0);
+    expect(read("I'M ON JULIE"), lessThan(3));
+    expect(read("I'M ON JULIE I AGREED TO THIS"), 6);
+    expect(
+      read(
+        'I MANJANI I AGREE TO THIS CONVERSATION BEING RECORDED IN TURN INTO '
+        'TEXT',
+      ),
+      script.length,
+    );
+    expect(read('WHERE DID YOU PUT THE CAR KEYS'), lessThan(3));
   });
 
   test('speech is widened and joined, but not past 25 seconds', () {

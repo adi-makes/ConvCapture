@@ -25,20 +25,29 @@ class SessionsNotifier extends AsyncNotifier<List<Session>> {
       .read(storeProvider)
       .loadAll(keepId: ref.read(currentSessionProvider)?.id, rescue: rescue);
 
-  /// Corrects the spelling of a name.
-  Future<void> rename(Session session, String personId, String name) async {
-    await ref
-        .read(storeProvider)
-        .save(
-          session.copyWith(
-            people: [
-              for (final p in session.people)
-                p.id == personId ? p.named(name) : p,
-            ],
-          ),
-        );
-    await refresh();
-  }
+  Future<void> _changes = Future.value();
+
+  /// Edits the saved details, one edit at a time, so an edit made while the
+  /// transcript is being written is not lost. Does nothing if it was deleted.
+  Future<void> change(String id, Session Function(Session) edit) =>
+      _changes = _changes.catchError((_) {}).then((_) async {
+        final store = ref.read(storeProvider);
+        final session = await store.load(id);
+        if (session == null) return;
+        await store.save(edit(session));
+        await refresh();
+      });
+
+  Future<void> rename(String id, String name) =>
+      change(id, (s) => s.copyWith(name: name));
+
+  /// Corrects the spelling of a person's name.
+  Future<void> renamePerson(String id, String personId, String name) => change(
+    id,
+    (s) => s.copyWith(
+      people: [for (final p in s.people) p.id == personId ? p.named(name) : p],
+    ),
+  );
 
   Future<void> refresh() async => state = AsyncData(await _load());
 

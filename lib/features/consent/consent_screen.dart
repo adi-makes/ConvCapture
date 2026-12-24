@@ -9,6 +9,7 @@ import '../../app/widgets.dart';
 import '../../core/audio/recorder.dart';
 import '../../core/providers.dart';
 import '../../core/sessions/session.dart';
+import '../../core/speech/transcription.dart';
 import '../recording/recording_screen.dart';
 import 'voice_sheet.dart';
 
@@ -32,6 +33,14 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
 
   CurrentSessionNotifier get _current =>
       ref.read(currentSessionProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    // Unpacks the speech models while names are typed, the first time only.
+    // The voice sheet copes if it fails.
+    ref.read(speechHostProvider).modelDir().ignore();
+  }
 
   @override
   void dispose() {

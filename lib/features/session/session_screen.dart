@@ -8,39 +8,13 @@ import '../../core/providers.dart';
 import '../../core/sessions/session.dart';
 import '../../core/speech/export.dart';
 import '../../core/speech/transcription.dart';
+import 'session_actions.dart';
 import 'transcript_view.dart';
 
 /// One conversation: its transcript, or how far along that is.
 class SessionScreen extends ConsumerWidget {
   const SessionScreen({super.key, required this.session});
   final Session session;
-
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final sure = await showAppSheet<bool>(
-      context,
-      title: 'Delete this conversation?',
-      message:
-          'The recording, transcript, names and voice samples are removed '
-          'from this phone. This cannot be undone.',
-      children: [
-        PillButton(
-          'Delete',
-          color: Palette.red,
-          onTap: () => Navigator.pop(context, true),
-        ),
-        const SizedBox(height: 10),
-        PillButton(
-          'Keep it',
-          color: Palette.fill,
-          textColor: Palette.black,
-          onTap: () => Navigator.pop(context, false),
-        ),
-      ],
-    );
-    if (sure != true) return;
-    await ref.read(sessionsProvider.notifier).delete(session.id);
-    if (context.mounted) Navigator.pop(context);
-  }
 
   Future<void> _rename(
     BuildContext context,
@@ -55,7 +29,9 @@ class SessionScreen extends ConsumerWidget {
       isName: true,
     );
     if (name == null || name == person.name) return;
-    await ref.read(sessionsProvider.notifier).rename(session, person.id, name);
+    await ref
+        .read(sessionsProvider.notifier)
+        .renamePerson(session.id, person.id, name);
   }
 
   Widget _shareButton(BuildContext context, WidgetRef ref, Session session) =>
@@ -122,18 +98,34 @@ class SessionScreen extends ConsumerWidget {
             .firstOrNull ??
         this.session;
     final ready = session.state == SessionState.ready;
+    Future<void> leaveIf(Future<bool> deleted) async {
+      if (await deleted && context.mounted) Navigator.pop(context);
+    }
+
     final footer = _Details(
       session,
-      onDelete: () => _delete(context, ref),
-      // While it is being written, the queue owns the saved details.
-      onRename: ready ? (p) => _rename(context, ref, session, p) : null,
+      onDelete: () => leaveIf(confirmDelete(context, ref, session)),
+      onRename: (p) => _rename(context, ref, session, p),
     );
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            BackBar(action: ready ? _shareButton(context, ref, session) : null),
+            BackBar(
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (ready) _shareButton(context, ref, session),
+                  MoreButton(
+                    label: 'More for this conversation',
+                    onTap: () =>
+                        leaveIf(showSessionActions(context, ref, session)),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+            ),
             Expanded(
               child: AnimatedSwitcher(
                 duration: Duration(
@@ -275,7 +267,7 @@ class _Details extends StatelessWidget {
   });
   final Session session;
   final VoidCallback onDelete;
-  final ValueChanged<Person>? onRename;
+  final ValueChanged<Person> onRename;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -290,7 +282,7 @@ class _Details extends StatelessWidget {
                 title: p.name,
                 detail: p.hasVoice ? 'Voice added' : 'No voice sample',
                 trailing: const Tick(),
-                onTap: onRename == null ? null : () => onRename!(p),
+                onTap: () => onRename(p),
               ),
           ],
         ),

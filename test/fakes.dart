@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:convocapture/core/audio/player.dart';
 import 'package:convocapture/core/audio/recorder.dart';
+import 'package:convocapture/core/speech/sentence_follower.dart';
 import 'package:convocapture/core/speech/speech_host.dart';
 import 'package:convocapture/core/speech/transcriber.dart';
 import 'package:convocapture/core/speech/transcript.dart';
@@ -120,6 +121,29 @@ class FakeTranscriber implements Transcriber {
   void fail() => _events!.addError(StateError('model'));
 }
 
+/// Hears only what the test tells it to.
+class FakeFollower implements SentenceFollower {
+  StreamController<Heard>? _events;
+  List<String> words = const [];
+
+  @override
+  Stream<Heard> follow(
+    String wavPath, {
+    required String modelDir,
+    required List<String> words,
+  }) {
+    this.words = words;
+    return (_events = StreamController<Heard>()).stream;
+  }
+
+  void hear(int ms, int words) => _events!.add(
+    Heard(
+      speech: Duration(milliseconds: ms),
+      words: words,
+    ),
+  );
+}
+
 class FakeSpeechHost implements SpeechHost {
   String? shared;
   @override
@@ -132,6 +156,9 @@ class FakeSpeechHost implements SpeechHost {
 
 class FakePlayer implements Player {
   Duration? playedFrom;
+  Duration? movedTo;
+  @override
+  Future<void> seek(String path, Duration at) async => movedTo = at;
   @override
   Future<bool> play(String path, Duration from) async {
     playedFrom = from;

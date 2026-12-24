@@ -9,6 +9,8 @@ import 'package:convocapture/core/sessions/session_store.dart';
 import 'package:convocapture/core/speech/transcript.dart';
 import 'package:convocapture/core/speech/transcription.dart';
 import 'package:convocapture/features/consent/consent_screen.dart';
+import 'package:convocapture/features/consent/voice_sheet.dart';
+import 'package:convocapture/features/session/session_actions.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +72,7 @@ void main() {
   late FakeTranscriber transcriber;
   late FakePlayer player;
   late FakeSpeechHost host;
+  late FakeFollower follower;
 
   // Widget tests draw text in a blocky font unless Inter is loaded.
   setUpAll(() async {
@@ -85,6 +88,7 @@ void main() {
     transcriber = FakeTranscriber();
     player = FakePlayer();
     host = FakeSpeechHost();
+    follower = FakeFollower();
     tester.view.physicalSize = const Size(393, 851);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -97,6 +101,7 @@ void main() {
           storeProvider.overrideWithValue(store),
           transcriberProvider.overrideWithValue(transcriber),
           speechHostProvider.overrideWithValue(host),
+          sentenceFollowerProvider.overrideWithValue(follower),
           playerProvider.overrideWithValue(player),
         ],
         child: const ConvoCaptureApp(),
@@ -148,9 +153,13 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Meera: I agree'));
       await tester.pumpAndSettle();
       expect(recorder.calls, ['startSample']);
-      await speak(tester, 4000, level: 0);
-      expect(find.text('Voice added'), findsNothing);
       await speak(tester, 9000);
+      expect(find.text('Voice added'), findsNothing, reason: 'only noise');
+      follower.hear(4600, follower.words.length - 1);
+      await speak(tester, 9100);
+      expect(find.text('Voice added'), findsNothing, reason: 'still reading');
+      follower.hear(4700, follower.words.length);
+      await speak(tester, 9200);
       await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(find.text('Voice added'), findsOneWidget);
 
@@ -226,6 +235,78 @@ void main() {
       expect(host.shared, endsWith('.txt'));
     });
   }
+
+  testWidgets('a conversation can be renamed, scrubbed and deleted', (
+    tester,
+  ) async {
+    await open(tester);
+    await store.save(
+      Session(
+        id: 'a',
+        createdAt: DateTime(2026, 1, 1, 9),
+        state: SessionState.ready,
+        duration: const Duration(minutes: 10),
+      ),
+    );
+    await store.saveTranscript(
+      'a',
+      const Transcript(
+        lines: [
+          Line(start: Duration.zero, end: Duration(minutes: 4), text: 'One.'),
+          Line(
+            start: Duration(minutes: 4),
+            end: Duration(minutes: 10),
+            text: 'Two.',
+          ),
+        ],
+      ),
+    );
+    final app = ProviderScope.containerOf(
+      tester.element(find.byType(ConvoCaptureApp)),
+    );
+    await app.read(sessionsProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.bySemanticsLabel('More for Conversation at 9:00 am'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Hall booking');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(store.sessions['a']!.name, 'Hall booking');
+
+    await tester.tap(find.text('Hall booking'));
+    await tester.pumpAndSettle();
+    final slider = tester.getRect(find.byType(Slider));
+    await tester.dragFrom(
+      slider.centerLeft + const Offset(24, 0),
+      Offset(slider.width / 2 - 24, 0),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(player.movedTo!.inMinutes, closeTo(5, 1));
+    expect(player.playedFrom, isNull, reason: 'it was not playing');
+
+    await tester.tap(find.byType(MoreButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(store.sessions, isEmpty);
+    expect(find.text('Conversations'), findsWidgets);
+  });
+
+  test('sound bars ignore background noise and show a voice', () {
+    final meter = SoundMeter();
+    // The levels of a quiet room on a real phone, about -44 dB.
+    final noise = [
+      for (var i = 0; i < 40; i++) meter.add(.006 + i % 3 * .0005),
+    ];
+    expect(noise.every((bar) => bar < .05), isTrue);
+    expect(meter.add(.05), greaterThan(.6));
+  });
 
   testWidgets('closing the voice sheet early is not agreeing', (tester) async {
     await open(tester);

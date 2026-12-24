@@ -19,6 +19,11 @@ By the 3D-Speaker project, Alibaba. Licensed under the Apache License 2.0, below
 https://github.com/modelscope/3D-Speaker
 Changes: converted to ONNX by the sherpa-onnx project.
 
+Zipformer 3.3M GigaSpeech (sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01)
+By the k2-fsa icefall and sherpa-onnx projects. Licensed under the Apache License 2.0, below.
+https://github.com/k2-fsa/sherpa-onnx
+Changes: none.
+
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
