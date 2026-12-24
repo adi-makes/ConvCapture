@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:convocapture/core/speech/english.dart';
 import 'package:convocapture/core/speech/leveled_audio.dart';
+import 'package:convocapture/core/speech/malayalam.dart';
 import 'package:convocapture/core/speech/sentence_follower.dart';
 import 'package:convocapture/core/speech/speaker_namer.dart';
 import 'package:convocapture/core/speech/transcript.dart';
@@ -10,8 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('words are grouped into lines at pauses', () {
     final lines = linesFrom(
-      [' Hel', 'lo', ' there', '.', ' We', ' can', '.', ' Yes', '.', ' No'],
-      [0, .1, .3, .5, 1.5, 1.7, 1.8, 1.9, 2.1, 5],
+      wordsFrom(
+        [' Hel', 'lo', ' there', '.', ' We', ' can', '.', ' Yes', '.', ' No'],
+        [0, .1, .3, .5, 1.5, 1.7, 1.8, 1.9, 2.1, 5],
+      ),
       start: const Duration(seconds: 10),
       end: const Duration(seconds: 16),
     );
@@ -22,8 +26,21 @@ void main() {
 
   test('a change of speaker starts a new line, decided phrase by phrase', () {
     final lines = linesFrom(
-      [' Shall', ' we', ' start', '?', ' Yes', '.', ' I', ' am', ' ready', '.'],
-      [0, .3, .6, .8, 1.0, 1.1, 1.3, 1.5, 1.8, 2.0],
+      wordsFrom(
+        [
+          ' Shall',
+          ' we',
+          ' start',
+          '?',
+          ' Yes',
+          '.',
+          ' I',
+          ' am',
+          ' ready',
+          '.',
+        ],
+        [0, .3, .6, .8, 1.0, 1.1, 1.3, 1.5, 1.8, 2.0],
+      ),
       start: Duration.zero,
       end: const Duration(seconds: 3),
       // One stray word inside the first question is outvoted.
@@ -59,7 +76,7 @@ void main() {
 
   test('nothing heard gives no lines', () {
     expect(
-      linesFrom([], [], start: Duration.zero, end: const Duration(seconds: 1)),
+      linesFrom([], start: Duration.zero, end: const Duration(seconds: 1)),
       isEmpty,
     );
   });
@@ -120,5 +137,27 @@ void main() {
     expect(audio.length, samples.length);
     expect(audio.read(1000, 1010), everyElement(closeTo(.08, .001)));
     expect(audio.read(audio.length - 5, audio.length), hasLength(5));
+  });
+
+  test('English is told from other languages by its words', () {
+    final file = File('${Directory.systemTemp.createTempSync().path}/d')
+      ..writeAsStringSync("we W IY1\nshall SH AE1 L\nstart S T\nstart(2) S\n");
+    addTearDown(() => file.parent.deleteSync(recursive: true));
+    final english = EnglishWords(file.path, ['Anjali Nair']);
+    Language judge(String text, double seconds) =>
+        english.judge(text.split(' '), seconds);
+    expect(judge('Shall we start, Anjali?', 2), Language.english);
+    expect(judge('Police parayuna danuseriche we', 3), Language.other);
+    expect(judge('We start.', 1), Language.english);
+    expect(judge('Oru', 1), Language.unsure);
+    expect(judge('Shall we start', 7), Language.unsure, reason: 'few words');
+    expect(judge('', 1), Language.english, reason: 'nothing to improve');
+  });
+
+  test('Malayalam that got stuck is shortened, and words get times', () {
+    expect(withoutRepeats('ശരി നുനുനുനുനുനുനു'), 'ശരി നു');
+    expect(withoutRepeats('വളരെ വളരെ നല്ലത്'), 'വളരെ വളരെ നല്ലത്');
+    expect(spreadWords('ab cdef', 6), [(0, 'ab'), (2, 'cdef')]);
+    expect(spreadWords('', 6), isEmpty);
   });
 }

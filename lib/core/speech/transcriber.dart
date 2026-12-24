@@ -6,27 +6,53 @@ import 'dart:typed_data';
 
 import 'package:sherpa_onnx/sherpa_onnx.dart';
 
+import 'english.dart';
 import 'leveled_audio.dart';
+import 'malayalam.dart';
 import 'speaker_namer.dart';
 import 'transcript.dart';
 
-/// A finished stretch of audio.
-class Piece {
-  const Piece({
-    required Duration this.end,
-    required this.progress,
-    this.lines = const [],
-  });
-
-  /// Still looking for speech: nothing to save yet.
-  const Piece.preparing(this.progress) : end = null, lines = const [];
-
-  final Duration? end;
+/// What the transcriber found so far.
+sealed class Piece {
+  const Piece(this.progress);
 
   /// 0 to 1, for the whole recording.
   final double progress;
+}
+
+/// Still looking for speech: nothing to save yet.
+class Preparing extends Piece {
+  const Preparing(super.progress);
+}
+
+/// The audio up to [end], and what in it should be heard [again].
+class Finished extends Piece {
+  const Finished({
+    required this.end,
+    required double progress,
+    this.lines = const [],
+    this.again = const [],
+  }) : super(progress);
+
+  final Duration end;
+  final List<Line> lines;
+  final List<Again> again;
+}
+
+/// Lines for a [stretch] that was heard again. None if nothing better came.
+class HeardAgain extends Piece {
+  const HeardAgain(this.stretch, this.lines, super.progress);
+
+  final Again stretch;
   final List<Line> lines;
 }
+
+/// The transcript so far with the next piece.
+Transcript addPiece(Transcript to, Piece piece) => switch (piece) {
+  Preparing() => to,
+  Finished() => to.extended(piece.end, piece.lines, piece.again),
+  HeardAgain() => to.improved(piece.stretch, piece.lines),
+};
 
 abstract interface class Transcriber {
   /// Transcribes the audio after [from]. Cancelling completes once the memory
@@ -34,12 +60,18 @@ abstract interface class Transcriber {
   ///
   /// [voices] maps people to their voice samples. With [strict], only clear
   /// matches are named; use it when someone gave no sample.
+  ///
+  /// English comes first. Parts that may not be English are given as
+  /// [Again], and transcribed as Malayalam at the end. [waiting] are such
+  /// parts from an earlier, interrupted run. [names] count as English words.
   Stream<Piece> transcribe(
     String wavPath, {
     required String modelDir,
     Duration from,
     Map<String, String> voices,
     bool strict,
+    List<Again> waiting,
+    List<String> names,
   });
 }
 
@@ -50,9 +82,11 @@ typedef _Job = ({
   Duration from,
   Map<String, String> voices,
   bool strict,
+  List<Again> waiting,
+  List<String> names,
 });
 
-/// Parakeet v2 through sherpa-onnx, in its own isolate.
+/// Parakeet v2 through sherpa-onnx, then Whisper for Malayalam, in an isolate.
 class SherpaTranscriber implements Transcriber {
   @override
   Stream<Piece> transcribe(
@@ -61,6 +95,8 @@ class SherpaTranscriber implements Transcriber {
     Duration from = Duration.zero,
     Map<String, String> voices = const {},
     bool strict = false,
+    List<Again> waiting = const [],
+    List<String> names = const [],
   }) {
     final port = ReceivePort();
     final exited = Completer<void>();
@@ -93,6 +129,8 @@ class SherpaTranscriber implements Transcriber {
           from: from,
           voices: voices,
           strict: strict,
+          waiting: waiting,
+          names: names,
         ),
         onError: port.sendPort,
         onExit: port.sendPort,
@@ -111,6 +149,9 @@ class SherpaTranscriber implements Transcriber {
 /// Finding speech takes about this much of the whole job.
 const _preparing = .2;
 
+/// Malayalam takes about this many times longer than English.
+const _slower = 10;
+
 Future<void> _work(_Job job) async {
   final control = ReceivePort();
   var stopped = false;
@@ -119,6 +160,7 @@ Future<void> _work(_Job job) async {
 
   final audio = LeveledAudio(job.wav);
   OfflineRecognizer? recognizer;
+  Malayalam? malayalam;
   SpeakerNamer? namer;
   try {
     initBindings();
@@ -131,12 +173,27 @@ Future<void> _work(_Job job) async {
         final percent = (part * _preparing * 100).floor();
         if (percent == shown) return;
         shown = percent;
-        job.reply.send(Piece.preparing(percent / 100));
+        job.reply.send(Preparing(percent / 100));
       },
     );
     final spans = capSpans(joinSpans(speech, audio.length), audio.quietest);
     final total = spans.fold(0, (sum, s) => sum + s.$2 - s.$1);
+    final english = EnglishWords('${job.models}/cmudict.dict', job.names);
+    final waiting = [...job.waiting];
     var done = 0;
+    var best = 0.0;
+    // How much Malayalam there is shows only on the way: assume the rest is
+    // like the part already heard. Never goes back.
+    double progress() {
+      final malayalam = waiting
+          .where((w) => w.sure)
+          .fold(0, (sum, w) => sum + _sample(w.end - w.start));
+      final expected = done == 0 ? malayalam : malayalam * total / done;
+      final all = total + _slower * expected;
+      final part = all == 0 ? 1.0 : done / all;
+      return best = max(best, min(1, _preparing + (1 - _preparing) * part));
+    }
+
     for (final (from, to) in spans) {
       // Lets a stop request in between pieces.
       await Future<void>.delayed(Duration.zero);
@@ -148,29 +205,117 @@ Future<void> _work(_Job job) async {
       recognizer ??= _recognizer(job.models);
       final speech = audio.read(from, to);
       final stream = recognizer.createStream();
+      final OfflineRecognizerResult result;
       try {
         stream.acceptWaveform(samples: speech, sampleRate: sampleRate);
         recognizer.decode(stream);
-        final result = recognizer.getResult(stream);
-        job.reply.send(
-          Piece(
-            end: end,
-            progress: _preparing + (1 - _preparing) * done / total,
-            lines: linesFrom(
-              result.tokens,
-              result.timestamps,
-              start: _time(from),
-              end: end,
-              speakerAt: namer?.name(speech),
-            ),
-          ),
-        );
+        result = recognizer.getResult(stream);
       } finally {
         stream.free();
       }
+      final words = wordsFrom(result.tokens, result.timestamps);
+      final speakerAt = namer?.name(speech);
+      final lines = <Line>[];
+      // People switch in the middle, and the Malayalam model hears at most
+      // eight seconds at a time.
+      final parts = [
+        for (final (start, until) in capSpans(
+          [(from, to)],
+          audio.quietest,
+          most: 8,
+        ))
+          (
+            start: _whole(start),
+            until: _whole(until),
+            words: [
+              for (final w in words)
+                if (from + w.$1 * sampleRate case final at
+                    when at >= start && at < until)
+                  w,
+            ],
+          ),
+      ];
+      final languages = [
+        for (final p in parts)
+          english.judge(
+            p.words.map((w) => w.$2),
+            (p.until - p.start) / sampleRate,
+          ),
+      ];
+      final again = <Again>[];
+      // Lines may run on through English parts, but not into the others.
+      var run = <Word>[];
+      void finish(int until) {
+        lines.addAll(
+          linesFrom(
+            run,
+            start: _time(from),
+            end: _time(until),
+            speakerAt: speakerAt,
+          ),
+        );
+        run = [];
+      }
+
+      for (final (i, part) in parts.indexed) {
+        final english = languages[i] == Language.english;
+        if (!english) finish(part.start);
+        run.addAll(part.words);
+        if (!english) {
+          finish(part.until);
+          again.add((
+            start: _time(part.start),
+            end: _time(part.until),
+            sure: languages[i] == Language.other,
+          ));
+        }
+      }
+      finish(to);
+      waiting.addAll(again);
+      job.reply.send(
+        Finished(end: end, progress: progress(), lines: lines, again: again),
+      );
+    }
+
+    // One large model in memory at a time.
+    recognizer?.free();
+    recognizer = null;
+    // Mumbled English is unsure too. Only trust it to be Malayalam when someone
+    // clearly spoke that around the same time.
+    const near = Duration(seconds: 30);
+    final likely = {
+      for (final w in waiting)
+        if (waiting.any(
+          (s) => s.sure && s.start < w.end + near && s.end > w.start - near,
+        ))
+          w,
+    };
+    final length = likely.fold(0, (sum, w) => sum + _sample(w.end - w.start));
+    var heard = 0;
+    if (likely.isNotEmpty) malayalam = Malayalam('${job.models}/malayalam.bin');
+    for (final stretch in waiting) {
+      if (!likely.contains(stretch)) {
+        job.reply.send(HeardAgain(stretch, const [], best));
+        continue;
+      }
+      await Future<void>.delayed(Duration.zero);
+      if (stopped) return;
+      final (:start, :end, sure: _) = stretch;
+      final speech = audio.read(_sample(start), _sample(end));
+      final lines = linesFrom(
+        malayalam!.hear(speech),
+        start: start,
+        end: end,
+        speakerAt: namer?.name(speech),
+      );
+      heard += _sample(end - start);
+      job.reply.send(
+        HeardAgain(stretch, lines, best + (1 - best) * heard / length),
+      );
     }
   } finally {
     recognizer?.free();
+    malayalam?.close();
     namer?.free();
     audio.close();
     control.close();
@@ -203,6 +348,11 @@ SpeakerNamer _namer(_Job job) {
 /// point, and the last piece would be written twice.
 Duration _time(int samples) =>
     Duration(milliseconds: samples * 1000 ~/ sampleRate);
+
+/// As if saved and read again, so an interrupted run gives the same text.
+int _whole(int samples) => _sample(_time(samples));
+
+int _sample(Duration time) => time.inMilliseconds * sampleRate ~/ 1000;
 
 /// Settings match tool/bench/bench.py; see docs/MODELS.md before changing them.
 List<(int, int)> _findSpeech(

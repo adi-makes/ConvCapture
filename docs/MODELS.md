@@ -8,7 +8,10 @@ Exact files, addresses and checksums: [tool/models.json](../tool/models.json). A
 | Finding speech | Silero VAD | 0.6 MB | MIT |
 | Following the sentence read at consent | Zipformer 3.3M GigaSpeech, int8 | 6 MB | Apache-2.0, stated in its README |
 | Recognising speakers | 3D-Speaker CAM++ | 30 MB | Apache-2.0, confirmed on its ModelScope page and in the 3D-Speaker project |
-| Runtime | sherpa-onnx | | Apache-2.0 |
+| Malayalam | Whisper Small Malayalam (vrclc), q5_0 | 175 MB | Apache-2.0 |
+| Telling English from Malayalam | CMU Pronouncing Dictionary | 4 MB | BSD-2-Clause |
+| Runtime for Malayalam | whisper.cpp 1.9.6 | 2 MB per processor type | MIT |
+| Runtime for the rest | sherpa-onnx | | Apache-2.0 |
 
 
 ## Results, 24 December 2026
@@ -90,23 +93,42 @@ Repeat with `python tool/bench/speakers.py windows`, `known`, `auto` or `smooth`
 A tester had reported that another int8 file, Parakeet v3, loses most distant speech. Neither file tested here did.
 
 ## Malayalam and Malayalam-English
-Version 1 is English only. This is where the free models stand, measured on 24 December 2026 with `tool/bench/languages.py`. 15 clips per language is a small sample: read it as a rough guide.
+English goes first. Parts that do not come out as English are heard again by the Malayalam model. Measured on 24 December 2026; 15 clips per language is a small sample, so read it as a rough guide.
+
+**Which model** (`tool/bench/languages.py`, full-size models)
 
 | Model | Malayalam, read aloud: words / letters wrong | Malayalam-English: words / letters wrong | English words kept as English | English meeting, far: words wrong |
 |---|---|---|---|---|
-| Whisper Small Malayalam (vrclc) | **48.6% / 11.4%** | 83.7% / 48.7% | 0 of 81 | 42.0% |
+| **Whisper Small Malayalam (vrclc)** | **48.6% / 11.4%** | 83.7% / 48.7% | 0 of 81 | 42.0% |
 | Whisper Small Manglish (jona276) | 105.0% / 44.3% | 89.1% / 53.2% | 20 of 81 | 39.6% |
-| Parakeet v2 (in the app) | writes English letters | writes English letters | 27 of 81 | 31.9% |
+| Parakeet v2 | writes English letters | writes English letters | 27 of 81 | 31.9% |
 
-The last column uses plain 25-second blocks for every model, so Parakeet scores worse here than in the app (27.7%).
+The last column uses plain 25-second blocks for every model, so Parakeet scores worse here than in the app (28.2%).
 
-- **None is good enough to ship for mixed conversation.** The Malayalam model is usable on clear, read Malayalam: most of its wrong words are one or two letters off. It never writes English in English letters.
-- The Whisper models sometimes get stuck repeating a syllable (1 to 3 clips in 15). Any version we ship must detect that.
-- Both ran at about real time on the laptop with two running at once, in full precision. A small int8 version should be faster, but was not measured. Whisper Medium Malayalam (thennal) was stopped: over 8 minutes for about 3 minutes of speech.
-- Plain Whisper Small wrote nothing usable in Malayalam (2 clips tried).
-- Parakeet given Malayalam writes a rough version in English letters, such as "Police Parayuna ... Photographer ... Criminal Case". The meaning is often lost, so the app should not be described as supporting Manglish.
+**How well to expect it to work.** Clear Malayalam is readable: most wrong words are one or two letters off. **Switching between languages inside one sentence is still poor**, and English words in a Malayalam sentence come out in Malayalam letters or wrong. A sentence in English followed by one in Malayalam works.
 
-**About the test audio.** Malayalam is people reading sentences (FLEURS, CC BY 4.0). Malayalam-English is computer-made speech (CS-FLEURS, CC BY-NC 4.0, used only for testing), which sounds unnatural and is probably harder than real talk. No open recording of real Malayalam-English conversation was found: the [Manglish benchmark](https://huggingface.co/datasets/jona276/manglish-asr-benchmark) publishes only text. The word score is also harsh on the Manglish model, because it may write "police" where the answer has the same word in Malayalam letters. Real conversation is needed to decide.
+**Telling the languages apart.** Share of the English model's words that are in the dictionary, in 8-second parts with at least four words:
+
+| Speech | Lowest | Middle | Highest |
+|---|---|---|---|
+| English meeting, far | 90% | 100% | 100% |
+| Malayalam | 0% | 32% | 62% |
+
+The app draws the line at 75%. Speech with fewer words than seconds is also tried as Malayalam, but only within 30 seconds of clear Malayalam. On the whole 17-minute English meeting nothing was taken for Malayalam, and its scores did not change. Whisper tiny's own language detection was worse: it took far English for Norwegian, Welsh and Korean.
+
+**whisper.cpp, not sherpa-onnx.** sherpa-onnx stops after about 6 word pieces a second; Malayalam needs about 25, so sentences were cut short. Adding silence got around that, at half real time on the laptop.
+
+| whisper.cpp setting (353 seconds, laptop, 4 threads) | Malayalam: words / letters wrong | Time |
+|---|---|---|
+| 8 bits, looks at 30 seconds | 40.3% / 7.5% | 249 s |
+| **5 bits, looks at 15 seconds** | **40.9% / 7.9%** | 147 s |
+| 5 bits, looks at 10 seconds | 49.7% / 10.1% | 161 s |
+
+Several tests ran at once, so compare times loosely. Parts are at most 8 seconds: whisper.cpp stops after 220 word pieces, about 9 seconds of Malayalam. Its automatic retries are off, because it took good Malayalam for a failure and tried each part eight times.
+
+**In the app**, on the emulator: 150 seconds of English and Malayalam took 51 to 64 seconds. Memory peaks at 1.43 GB for English, then 0.66 GB for Malayalam, because only one is loaded at a time. Not yet measured on a phone.
+
+**About the test audio.** Malayalam is people reading sentences (FLEURS, CC BY 4.0). Malayalam-English is computer-made speech (CS-FLEURS, CC BY-NC 4.0, used only for testing), which sounds unnatural and is probably harder than real talk. No open recording of real Malayalam-English conversation was found: the [Manglish benchmark](https://huggingface.co/datasets/jona276/manglish-asr-benchmark) publishes only text. The word score is also harsh on the Manglish model, because it may write "police" where the answer has the same word in Malayalam letters. Real conversation is needed to know how well this works in practice.
 
 **Not tested:** [Whisper Small Malayalam v2](https://huggingface.co/sajilck/whisper-small-malayalam-v2) (Apache-2.0; its author reports 31.2% of words wrong and warns of lower accuracy on mixed speech) and IndicConformer (MIT). Both are free but need a Hugging Face sign-in and accepting their terms.
 

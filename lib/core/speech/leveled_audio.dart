@@ -93,20 +93,21 @@ List<(int, int)> joinSpans(List<(int, int)> spans, int length) {
   return joined;
 }
 
-/// Cuts stretches longer than 25 seconds where it is [quietest]. The speech
+/// Cuts stretches longer than [most] seconds where it is [quietest]. The speech
 /// model's memory grows with the length of what it hears: two minutes without
 /// a pause need 3.5 GB, and Android then ends the app. See docs/MODELS.md.
 List<(int, int)> capSpans(
   List<(int, int)> spans,
-  int Function(int from, int to) quietest,
-) {
-  const most = 25 * sampleRate;
+  int Function(int from, int to) quietest, {
+  int most = 25,
+}) {
+  final longest = most * sampleRate;
   final capped = <(int, int)>[];
   for (var (from, to) in spans) {
-    while (to - from > most) {
-      // Leaves at least five seconds for the last part.
-      final latest = min(from + most, to - 5 * sampleRate);
-      final cut = quietest(latest - 10 * sampleRate, latest);
+    while (to - from > longest) {
+      // Leaves at least a fifth of the longest for the last part.
+      final latest = min(from + longest, to - longest ~/ 5);
+      final cut = quietest(latest - longest * 2 ~/ 5, latest);
       capped.add((from, cut));
       from = cut;
     }

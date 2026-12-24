@@ -7,6 +7,7 @@ import 'package:convocapture/core/audio/wav.dart';
 import 'package:convocapture/core/providers.dart';
 import 'package:convocapture/core/sessions/session.dart';
 import 'package:convocapture/core/sessions/session_store.dart';
+import 'package:convocapture/core/speech/transcript.dart';
 import 'package:convocapture/core/speech/transcription.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -236,6 +237,44 @@ void main() {
       final lines = (await store.loadTranscript('1'))!.lines;
       expect(lines.map((l) => l.text), ['One.', 'Two.']);
     });
+
+    test(
+      'hear parts that are not English again, even if interrupted',
+      () async {
+        await recorded('1');
+        Future<List<String>> texts() async => [
+          for (final l in (await store.loadTranscript('1'))?.lines ?? <Line>[])
+            l.text,
+        ];
+        unawaited(writer().next());
+        await until(() => transcriber.running);
+        transcriber
+          ..piece(5, 'One.')
+          ..piece(9, 'randu', again: true)
+          ..piece(12, 'mm', again: true)
+          ..piece(15, 'Four.');
+        await until(() async => (await texts()).length == 4);
+        await writer().hold();
+        writer().release();
+        await until(() => transcriber.running);
+        expect(transcriber.from, const Duration(seconds: 15));
+        final [second, third] = transcriber.waiting;
+        expect(second.start, const Duration(seconds: 5));
+        expect(third.end, const Duration(seconds: 12));
+
+        transcriber
+          ..hearAgain(second, ['രണ്ട്', 'ശരി'])
+          ..hearAgain(third, [])
+          ..finish();
+        await until(
+          () async => (await store.load('1'))!.state == SessionState.ready,
+        );
+        expect(await texts(), ['One.', 'രണ്ട്', 'ശരി', 'mm', 'Four.']);
+        final saved = (await store.loadTranscript('1'))!;
+        expect(saved.again, isEmpty);
+        expect(saved.doneUntil, const Duration(seconds: 15));
+      },
+    );
 
     test('that keep crashing the app are given up, then retried', () async {
       await recorded('1', attempts: 2);

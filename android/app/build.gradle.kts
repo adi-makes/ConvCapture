@@ -28,6 +28,12 @@ android {
         versionName = flutter.versionName
     }
 
+    // whisper.cpp, for Malayalam. tool/get_models.mjs fetches its source.
+    externalNativeBuild.cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
+    }
+
     // The speech models (see tool/get_models.mjs) are only packed into release builds: they add
     // minutes to a build. For debug builds, tool/push_models.mjs copies them to the emulator.
     sourceSets.getByName("release").assets.srcDir("../../assets/models")

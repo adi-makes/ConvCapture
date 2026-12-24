@@ -4,13 +4,14 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { makeMalayalam } from './make_malayalam.mjs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 const root = join(import.meta.dirname, '..');
 const cache = join(root, '.cache', 'dl');
 const out = join(root, 'assets', 'models', 'speech');
-const NEEDED = ['transcription', 'speech detection', 'speaker recognition', 'following a sentence'];
+const NEEDED = ['transcription', 'speech detection', 'speaker recognition', 'following a sentence', 'Malayalam', 'English words'];
 
 const sha256 = async (file) => {
   const hash = createHash('sha256');
@@ -32,7 +33,31 @@ async function download(url, sha) {
   return file;
 }
 
+/** whisper.cpp is built with the app. Also holds the word list the Malayalam model needs. */
+function getSource({ url, tag, commit }) {
+  const dir = join(root, '.cache', 'whisper.cpp');
+  const git = (...args) => spawnSync('git', args, { encoding: 'utf8' });
+  if (!existsSync(dir)) {
+    console.log('Downloading whisper.cpp');
+    const run = git('-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', '1', '--branch', tag, url, dir);
+    if (run.status !== 0) throw new Error(run.stderr);
+  }
+  if (git('-C', dir, 'rev-parse', 'HEAD').stdout.trim() !== commit) throw new Error(`${dir} is not whisper.cpp ${tag}`);
+  return dir;
+}
+
 async function install(model) {
+  if (model.makes) {
+    const [[name, made]] = Object.entries(model.makes);
+    const target = join(out, name);
+    if (await matches(target, made.sha256)) return;
+    const from = await download(model.url, model.archive.sha256);
+    const words = await download(model.vocabulary.url, model.vocabulary.sha256);
+    makeMalayalam(from, words, join(source, 'models', 'for-tests-ggml-small.bin'), `${target}.part`);
+    if (!(await matches(`${target}.part`, made.sha256))) throw new Error(`${name} does not match its checksum`);
+    renameSync(`${target}.part`, target);
+    return;
+  }
   if (!model.files) {
     const target = join(out, basename(model.url));
     if (!(await matches(target, model.archive.sha256))) copyFileSync(await download(model.url, model.archive.sha256), target);
@@ -59,9 +84,11 @@ async function install(model) {
 
 mkdirSync(cache, { recursive: true });
 mkdirSync(out, { recursive: true });
-const models = JSON.parse(readFileSync(join(root, 'tool', 'models.json'), 'utf8')).models.filter((m) => NEEDED.includes(m.role));
+const pinned = JSON.parse(readFileSync(join(root, 'tool', 'models.json'), 'utf8'));
+const source = getSource(pinned.source);
+const models = pinned.models.filter((m) => NEEDED.includes(m.role));
 await Promise.all(models.map(install));
 // The app unpacks again only when this changes.
-const version = createHash('sha256').update(models.map((m) => m.archive.sha256).join()).digest('hex').slice(0, 12);
+const version = createHash('sha256').update(models.map((m) => Object.values(m.makes ?? {})[0]?.sha256 ?? m.archive.sha256).join()).digest('hex').slice(0, 12);
 writeFileSync(join(out, 'version.txt'), version);
 console.log(`Speech models ready (${version})`);

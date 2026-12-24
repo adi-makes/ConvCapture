@@ -100,6 +100,44 @@
           "bytes": 5006
         }
       }
+    },
+    {
+      "role": "Malayalam",
+      "name": "Whisper Small Malayalam (vrclc), shrunk to q5_0 by tool/make_malayalam.mjs",
+      "licence": "Apache-2.0",
+      "url": "https://huggingface.co/vrclc/Whisper-small-Malayalam/resolve/1cbdfda14b7f2f237fc5044f63a49754aa1c1374/model.safetensors",
+      "archive": {
+        "sha256": "5c1c8ccd0392d16c300a7c49d3c02132a828bf7c4de36ccea20c35154b7f65d5",
+        "bytes": 966995080
+      },
+      "makes": {
+        "malayalam.bin": {
+          "sha256": "369b4b33b9692024fd0116900454437590fce55601f1b1a919c81d8ba5c173a7",
+          "bytes": 175209680
+        }
+      },
+      "vocabulary": {
+        "url": "https://huggingface.co/vrclc/Whisper-small-Malayalam/resolve/1cbdfda14b7f2f237fc5044f63a49754aa1c1374/vocab.json",
+        "sha256": "50d6a919f0a0601d56a04eb583c780d18553aa388254ba3158eb6a00f13e2c1a",
+        "bytes": 1036584
+      }
+    },
+    {
+      "role": "English words",
+      "name": "CMU Pronouncing Dictionary",
+      "licence": "BSD-2-Clause",
+      "url": "https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict",
+      "archive": {
+        "sha256": "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+        "bytes": 3618488
+      }
     }
-  ]
+  ],
+  "source": {
+    "name": "whisper.cpp 1.9.6",
+    "licence": "MIT",
+    "url": "https://github.com/ggml-org/whisper.cpp",
+    "tag": "v1.9.6",
+    "commit": "96ec4d9823e9d0211944172da35f9f29134af990"
+  }
 }

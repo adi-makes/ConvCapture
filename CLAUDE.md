@@ -1,6 +1,6 @@
 # ConvoCapture
 
-Android-first Flutter app: people agree to be recorded, the phone records the discussion, then turns it into an English transcript with speaker labels. Everything happens on the phone.
+Android-first Flutter app: people agree to be recorded, the phone records the discussion, then turns it into an English and Malayalam transcript with speaker labels. Everything happens on the phone.
 
 ## Rules that never bend
 - **Free only.** No paid API, service, SDK or account.

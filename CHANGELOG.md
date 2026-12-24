@@ -7,6 +7,7 @@
 - Room noise no longer counts as a voice sample or moves the sound bars
 
 ### Added
+- Malayalam: parts of a conversation that are not English are written in Malayalam
 - The sentence read at consent lights up word by word
 - Drag the player to any moment
 - Rename or delete a conversation from the list or its own screen

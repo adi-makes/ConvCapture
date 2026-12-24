@@ -25,34 +25,42 @@ Future<void> main(List<String> args) async {
         f.uri.pathSegments.last.split('.').first: f.path,
   };
   final watch = Stopwatch()..start();
-  Duration? half;
-  final lines = <Line>[];
+  // Two places to stop: half way, and while hearing Malayalam.
+  final stops = <Transcript>[];
+  var written = const Transcript();
   await for (final piece in SherpaTranscriber().transcribe(
     args[0],
     modelDir: args[1],
     voices: voices,
   )) {
-    lines.addAll(piece.lines);
-    if (half == null && piece.progress >= .5) half = piece.end;
+    written = addPiece(written, piece);
+    if (stops.isEmpty && piece.progress >= .5 ||
+        stops.length < 2 && piece is HeardAgain) {
+      stops.add(written);
+    }
   }
-  File(args[2]).writeAsStringSync(jsonEncode(lines));
+  File(args[2]).writeAsStringSync(jsonEncode(written.lines));
   stdout.writeln(
-    '${lines.length} lines in ${watch.elapsed.inSeconds} s, '
+    '${written.lines.length} lines in ${watch.elapsed.inSeconds} s, '
     'peak ${ProcessInfo.maxRss ~/ 1000000} MB',
   );
 
-  final saved = Duration(milliseconds: half!.inMilliseconds);
-  final resumed = [
-    ...lines.where((l) => l.start < saved),
+  for (final stop in stops) {
+    // As saved and read again.
+    var resumed = Transcript.fromJson(
+      jsonDecode(jsonEncode(stop)) as Map<String, dynamic>,
+    );
     await for (final piece in SherpaTranscriber().transcribe(
       args[0],
       modelDir: args[1],
-      from: saved,
+      from: resumed.doneUntil,
       voices: voices,
-    ))
-      ...piece.lines,
-  ];
-  final same = jsonEncode(resumed) == jsonEncode(lines);
-  stdout.writeln(same ? 'Resuming gives the same text' : 'RESUME DIFFERS');
-  exitCode = same ? 0 : 1;
+      waiting: resumed.again,
+    )) {
+      resumed = addPiece(resumed, piece);
+    }
+    final same = jsonEncode(resumed) == jsonEncode(written);
+    stdout.writeln(same ? 'Resuming gives the same text' : 'RESUME DIFFERS');
+    if (!same) exitCode = 1;
+  }
 }

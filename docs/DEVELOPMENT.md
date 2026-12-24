@@ -22,7 +22,7 @@ flutter run -d emulator-5554
 Laptops with 16 GB of RAM: do not run the emulator, an Android build and the benchmark together.
 
 ## Speech models
-The models are too large for Git. Fetch them once (about 500 MB, checked against `tool/models.json`):
+The models are too large for Git. Fetch them once (about 1.5 GB, checked against `tool/models.json`). This also fetches the source of whisper.cpp, which every Android build needs, and shrinks the Malayalam model from 967 MB to 175 MB:
 
 ```powershell
 node tool/get_models.mjs

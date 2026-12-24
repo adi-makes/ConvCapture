@@ -2,15 +2,15 @@
 
 Record a conversation with everyone's agreement, and get a transcript you can read, correct and share. It works without internet, and nothing leaves the phone unless you share it.
 
-**Status: in development.** Consent, recording, English transcripts with speaker names, and sharing work. Voice samples with several real people, and a call during a recording, still need checking on a phone. Needs Android 10 or newer and about 1.2 GB of free space. See [the plan](docs/PLAN.md).
+**Status: in development.** Consent, recording, English and Malayalam transcripts with speaker names, and sharing work. Voice samples with several real people, and a call during a recording, still need checking on a phone. Needs Android 10 or newer and about 1.7 GB of free space. See [the plan](docs/PLAN.md).
 
 ## What version 1 will do
 - Collect agreement from each person before recording can start
 - Show a full-screen red recording sign, and keep recording when the screen locks
-- Write an English transcript on the phone, with times and speaker names
+- Write a transcript on the phone in English and Malayalam, with times and speaker names. Mixing both in one sentence is still unreliable
 - Let you mark key moments, fix mistakes, replay any line, and share as text, Markdown or HTML
 
-Malayalam-English conversation and summaries are planned for later versions, using free on-device models.
+Better mixed-language speech and summaries are planned for later versions, using free on-device models.
 
 ## Documentation
 

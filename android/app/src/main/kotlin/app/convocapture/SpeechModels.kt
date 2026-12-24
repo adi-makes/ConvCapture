@@ -14,7 +14,7 @@ import kotlin.concurrent.thread
  */
 object SpeechModels {
     private const val PACKED = "speech"
-    private const val NEEDED_BYTES = 800L * 1024 * 1024
+    private const val NEEDED_BYTES = 1000L * 1024 * 1024
 
     fun unpack(context: Context, done: (String?, String?) -> Unit) {
         val main = Handler(Looper.getMainLooper())

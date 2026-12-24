@@ -157,6 +157,8 @@ class TranscriptionNotifier extends Notifier<Writing?> {
                   if (p.hasVoice) p.id: store.voice(session.id, p.id).path,
               },
               strict: session.people.any((p) => !p.hasVoice),
+              waiting: written.again,
+              names: [for (final p in session.people) p.name],
             ),
       );
       var ended = false;
@@ -172,17 +174,13 @@ class TranscriptionNotifier extends Notifier<Writing?> {
             break;
           }
           final piece = pieces.current;
-          final end = piece.end;
-          if (end == null) {
+          if (piece is Preparing) {
             state = Writing(session.id, piece.progress);
             await host.working(piece.progress);
             continue;
           }
           final first = written.doneUntil == Duration.zero;
-          written = Transcript(
-            lines: [...written.lines, ...piece.lines],
-            doneUntil: end,
-          );
+          written = addPiece(written, piece);
           await store.saveTranscript(session.id, written);
           if (first) await _set(session, SessionState.recorded);
           state = Writing(session.id, piece.progress);
@@ -217,6 +215,7 @@ class TranscriptionNotifier extends Notifier<Writing?> {
       id,
       Transcript(
         doneUntil: transcript.doneUntil,
+        again: transcript.again,
         lines: [
           ...transcript.lines.take(index),
           change(transcript.lines[index]),

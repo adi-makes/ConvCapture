@@ -44,8 +44,16 @@ class Line {
   };
 }
 
+/// A stretch that may be Malayalam, still to be heard again. [sure] when the
+/// English model clearly heard something else.
+typedef Again = ({Duration start, Duration end, bool sure});
+
 class Transcript {
-  const Transcript({this.lines = const [], this.doneUntil = Duration.zero});
+  const Transcript({
+    this.lines = const [],
+    this.doneUntil = Duration.zero,
+    this.again = const [],
+  });
 
   factory Transcript.fromJson(Map<String, dynamic> j) => Transcript(
     lines: [
@@ -53,6 +61,14 @@ class Transcript {
         Line.fromJson(l as Map<String, dynamic>),
     ],
     doneUntil: Duration(milliseconds: j['doneUntil'] as int),
+    again: [
+      for (final a in j['again'] as List? ?? const [])
+        (
+          start: Duration(milliseconds: (a as Map)['start'] as int),
+          end: Duration(milliseconds: a['end'] as int),
+          sure: a['sure'] as bool,
+        ),
+    ],
   );
 
   final List<Line> lines;
@@ -60,8 +76,45 @@ class Transcript {
   /// How far into the audio the text goes. An interrupted run continues here.
   final Duration doneUntil;
 
+  /// Empty once the transcript is finished.
+  final List<Again> again;
+
+  /// With the [lines] and [again] of the next piece.
+  Transcript extended(Duration end, List<Line> more, List<Again> toHear) =>
+      Transcript(
+        lines: [...lines, ...more],
+        doneUntil: end,
+        again: [...again, ...toHear],
+      );
+
+  /// With [better] lines for a stretch that was heard again. Without any, the
+  /// first guess stays: that beats a silent gap.
+  Transcript improved(Again stretch, List<Line> better) => Transcript(
+    doneUntil: doneUntil,
+    again: [
+      for (final a in again)
+        if (a != stretch) a,
+    ],
+    lines: better.isEmpty
+        ? lines
+        : [
+            ...lines.where((l) => l.start < stretch.start),
+            ...better,
+            ...lines.where((l) => l.start >= stretch.end),
+          ],
+  );
+
   Map<String, dynamic> toJson() => {
     'doneUntil': doneUntil.inMilliseconds,
+    if (again.isNotEmpty)
+      'again': [
+        for (final a in again)
+          {
+            'start': a.start.inMilliseconds,
+            'end': a.end.inMilliseconds,
+            'sure': a.sure,
+          },
+      ],
     'lines': [for (final l in lines) l.toJson()],
   };
 
@@ -85,12 +138,29 @@ const _longPause = 2.5;
 
 typedef _Phrase = ({double start, double last, String text, String? speaker});
 
-/// Groups recognised word pieces into lines, breaking where people pause or
-/// someone else speaks. [times] and [speakerAt] use seconds from the start of
-/// the piece.
+/// A word and when it starts, in seconds from the start of the piece.
+typedef Word = (double, String);
+
+/// Joins the speech model's word pieces.
+List<Word> wordsFrom(List<String> tokens, List<double> times) {
+  final words = <(double, StringBuffer)>[];
+  for (var i = 0; i < tokens.length && i < times.length; i++) {
+    final token = tokens[i].replaceAll('▁', ' ');
+    if (token.startsWith(' ') || words.isEmpty) {
+      words.add((times[i], StringBuffer()));
+    }
+    words.last.$2.write(token.trim());
+  }
+  return [
+    for (final (time, text) in words)
+      if (text.isNotEmpty) (time, '$text'),
+  ];
+}
+
+/// Groups words into lines, breaking where people pause or someone else
+/// speaks. [speakerAt] uses seconds from the start of the piece.
 List<Line> linesFrom(
-  List<String> tokens,
-  List<double> times, {
+  List<Word> words, {
   required Duration start,
   required Duration end,
   String? Function(double seconds)? speakerAt,
@@ -107,7 +177,7 @@ List<Line> linesFrom(
     }
   }
 
-  for (final next in _phrases(tokens, times, speakerAt ?? (_) => null)) {
+  for (final next in _phrases(words, speakerAt ?? (_) => null)) {
     if (line case final l?) {
       final pause = next.start - l.last;
       final wanted = l.speaker == null ? _sentencePause : _sameSpeakerPause;
@@ -138,25 +208,14 @@ bool _endsSentence(String text) => RegExp(r'[.?!]$').hasMatch(text);
 /// Speakers are decided per phrase, by majority: people rarely change in the
 /// middle of one, and single words are too short to recognise a voice.
 Iterable<_Phrase> _phrases(
-  List<String> tokens,
-  List<double> times,
+  List<Word> words,
   String? Function(double) speakerAt,
 ) sync* {
-  final words = <(double, StringBuffer)>[];
-  for (var i = 0; i < tokens.length && i < times.length; i++) {
-    final token = tokens[i].replaceAll('▁', ' ');
-    if (token.startsWith(' ') || words.isEmpty) {
-      words.add((times[i], StringBuffer()));
-    }
-    words.last.$2.write(token.trim());
-  }
-  words.removeWhere((w) => w.$2.isEmpty);
-
   var from = 0;
   for (var i = 0; i < words.length; i++) {
     final last = i == words.length - 1;
     if (!last &&
-        !_endsSentence('${words[i].$2}') &&
+        !_endsSentence(words[i].$2) &&
         words[i + 1].$1 - words[i].$1 < _phrasePause) {
       continue;
     }
@@ -168,7 +227,7 @@ Iterable<_Phrase> _phrases(
     yield (
       start: phrase.first.$1,
       last: phrase.last.$1,
-      text: phrase.map((w) => '${w.$2}').join(' '),
+      text: phrase.map((w) => w.$2).join(' '),
       speaker: votes.entries.reduce((a, b) => b.value > a.value ? b : a).key,
     );
     from = i + 1;

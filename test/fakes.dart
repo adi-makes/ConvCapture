@@ -80,6 +80,7 @@ class FakeTranscriber implements Transcriber {
   Duration? from;
   Map<String, String> voices = const {};
   bool? strict;
+  List<Again> waiting = const [];
   Duration _at = Duration.zero;
   bool get running => _events != null;
 
@@ -90,7 +91,10 @@ class FakeTranscriber implements Transcriber {
     Duration from = Duration.zero,
     Map<String, String> voices = const {},
     bool strict = false,
+    List<Again> waiting = const [],
+    List<String> names = const [],
   }) {
+    this.waiting = waiting;
     path = wavPath;
     this.voices = voices;
     this.strict = strict;
@@ -105,17 +109,26 @@ class FakeTranscriber implements Transcriber {
     String text, {
     double progress = 1,
     String? speaker,
+    bool again = false,
   }) {
     final end = Duration(seconds: endSeconds);
     _events!.add(
-      Piece(
+      Finished(
         end: end,
         progress: progress,
+        again: [if (again) (start: _at, end: end, sure: true)],
         lines: [Line(start: _at, end: end, text: text, speaker: speaker)],
       ),
     );
     _at = end;
   }
+
+  void hearAgain(Again stretch, List<String> texts) => _events!.add(
+    HeardAgain(stretch, [
+      for (final t in texts)
+        Line(start: stretch.start, end: stretch.end, text: t),
+    ], 1),
+  );
 
   void finish() => _events!.close();
   void fail() => _events!.addError(StateError('model'));

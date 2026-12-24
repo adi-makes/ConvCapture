@@ -1,6 +1,6 @@
 # Plan
 
-## Version 1: free, offline, English
+## Version 1: free, offline, English and Malayalam
 
 | Phase | Finished when | Status |
 |---|---|---|
@@ -10,6 +10,7 @@
 | 2. Recording | Consent with voice samples, recording and recovery survive a locked screen, a call and a force-close | Built. Locked screen, force-close and swiping away pass on the emulator; real voices and a real call need the phone |
 | 3. Transcription | A real discussion becomes an editable transcript with replay and search | Built. Works on the phone with real meeting audio, also with the screen off |
 | 4. Speakers and sharing | A 3+ speaker session is named from the voice samples and shared | Built. Works on the emulator with a four-person meeting; real voices need the phone |
+| 4b. Malayalam | Malayalam parts of a conversation are written in Malayalam, without harming English | Built. Works on the emulator; speed on the phone and real conversation not yet checked |
 | 5. Release | Signed APK; a non-technical person is set up in under 5 minutes | Not started |
 
 Phone checks: one short session for 1b, one before release. Everything else uses the emulator.
@@ -21,11 +22,7 @@ On a real phone in airplane mode: 3 or more people agree, talk for 2+ minutes wi
 
 ## Later versions
 All free and on the phone.
-- **1.1 Malayalam and Malayalam-English:** a second, optional speech model beside the English one, both through `sherpa_onnx`. The organiser picks the language; only one model is in memory at a time.
-  1. Collect a few minutes of real mixed conversation, with permission, as the test. Public audio is not good enough; see [MODELS.md](MODELS.md).
-  2. Compare the candidates on it, including Whisper Small Malayalam v2 and IndicConformer, which need a free Hugging Face sign-in.
-  3. Convert the best to ONNX int8. Check that the runtime allows 440 output tokens: Malayalam needs about 25 a second, and Whisper's usual 220 cut off speech after 9 seconds.
-  4. Deliver it as a separate language file the user downloads and opens, so the app still has no internet permission.
+- **1.1 Better mixed speech:** switching languages inside a sentence is still poor. Collect a few minutes of real mixed conversation, with permission, as the test, then compare Whisper Small Malayalam v2 and IndicConformer, which need a free Hugging Face sign-in.
 - **1.2 Summaries:** optional Gemma 4 E2B, about 2.5 GB, for phones with 8 GB of RAM or more. How to deliver it without internet permission is undecided.
 - **1.3 Publishing:** save notes automatically to a folder the organiser picks.
 
@@ -33,7 +30,8 @@ All free and on the phone.
 | Date | Decision | Why |
 |---|---|---|
 | 2026-12-24 | No paid services of any kind | User's rule |
-| 2026-12-24 | English only in version 1 | Quality first; Manglish models are not good enough yet |
+| 2026-12-24 | English first, then Malayalam for what is not English | User's request and idea. Needs no language setting, and English-only conversations cost nothing extra |
+| 2026-12-24 | whisper.cpp for Malayalam, beside sherpa-onnx | sherpa-onnx cuts Malayalam sentences short |
 | 2026-12-24 | Keep Parakeet for English, not Whisper, Moonshine or Zipformer | A quarter fewer mistakes than the next best on our test meeting |
 | 2026-12-24 | No system speech recogniser (`speech_to_text`) | It listens live instead of reading our recording, competes for the microphone, hands audio to another app, and its offline packs depend on the phone |
 | 2026-12-24 | No model downloads inside the app | They need internet permission, which we promise not to have |
@@ -44,7 +42,7 @@ All free and on the phone.
 | 2026-12-24 | Each person gives a short voice sample when agreeing | Names the speakers automatically; the spoken sentence also records consent. Skippable, and deleted with the conversation |
 | 2026-12-24 | Own small Kotlin recorder instead of the `record` package | One WAV file across pauses, crash repair, a true microphone-off pause and call detection, with one dependency fewer |
 | 2026-12-24 | Android 10 or newer | Needed to detect a call silencing the microphone, so silence is never saved as if it were speech |
-| 2026-12-24 | Models are packed compressed and unpacked on first use | Smaller download; the speech engine needs real files. Uses about 1.2 GB of storage in total |
+| 2026-12-24 | Models are packed compressed and unpacked on first use | Smaller download; the speech engine needs real files. Uses about 1.6 GB of storage in total |
 | 2026-12-24 | Transcripts give way to a new recording | A phone may not manage both, and a lost recording cannot be repeated |
 | 2026-12-24 | Compare each two seconds with the voice samples, instead of separating speakers first | As accurate or better in our test, one model fewer, and works piece by piece, so it can resume |
 | 2026-12-24 | One folder of files per session; no database or router package | Easy recovery and complete deletion; four screens do not need more |
