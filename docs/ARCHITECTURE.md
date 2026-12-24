@@ -34,7 +34,7 @@ record to disk -> find speech (Silero VAD) -> transcribe each piece in English -
 - Speech detection and levelling follow tool/bench/bench.py exactly; change both together.
 - No piece is longer than 25 seconds (`capSpans`), and the detector restarts after 25 seconds without a pause. Without both, memory grows until Android ends the app.
 - Progress counts finding speech as the first fifth.
-- `EnglishWords` judges each 8 seconds by how many words are in a dictionary. Other stretches are saved in `transcript.json` as `again` until the Malayalam model has heard them, so this can also resume. If it hears nothing, the first guess stays.
+- `EnglishWords` judges each 8 seconds by how many words are in a dictionary. Where the English model wrote little or nothing, `MalayalamDetector` judges by the sound after the English step. Stretches to hear again are saved in `transcript.json` as `again` until the Malayalam model has heard them, so this can also resume. If it hears nothing, the first guess stays.
 - The English model is freed before the Malayalam one loads.
 - Two builds of whisper.cpp are included for 64-bit phones. `malayalam.dart` picks the fast one only if the processor supports it: it would crash older ones.
 - whisper.cpp logs are switched off, so nothing said reaches Android's log.

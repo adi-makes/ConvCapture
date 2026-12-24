@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Fixed
+- Malayalam is no longer left out when the English model writes nothing for it
 - Long stretches without a pause no longer make the phone run out of memory while writing a transcript
 - Transcript progress moves from the start instead of waiting at 0%
 - Room noise no longer counts as a voice sample or moves the sound bars

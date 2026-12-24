@@ -6,6 +6,7 @@ import 'package:convocapture/core/speech/leveled_audio.dart';
 import 'package:convocapture/core/speech/malayalam.dart';
 import 'package:convocapture/core/speech/sentence_follower.dart';
 import 'package:convocapture/core/speech/speaker_namer.dart';
+import 'package:convocapture/core/speech/transcriber.dart';
 import 'package:convocapture/core/speech/transcript.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -139,6 +140,21 @@ void main() {
     expect(audio.read(audio.length - 5, audio.length), hasLength(5));
   });
 
+  test('Malayalam is found by its sound, more easily near clear Malayalam', () {
+    Again at(int second, {bool sure = false}) => (
+      start: Duration(seconds: second),
+      end: Duration(seconds: second + 8),
+      sure: sure,
+    );
+    List<int> found(Map<Again, double> sounds) => [
+      for (final w in malayalamIn([...sounds.keys], sounds)) w.start.inSeconds,
+    ];
+    expect(found({at(0): .1, at(8): .9}), [8], reason: 'no words were odd');
+    expect(found({at(0): .3, at(8): .9, at(100): .3}), [0, 8]);
+    expect(found({at(0): .3, at(8): .3}), isEmpty);
+    expect(malayalamIn([at(0, sure: true)], {}), [at(0, sure: true)]);
+  });
+
   test('English is told from other languages by its words', () {
     final file = File('${Directory.systemTemp.createTempSync().path}/d')
       ..writeAsStringSync("we W IY1\nshall SH AE1 L\nstart S T\nstart(2) S\n");
@@ -151,7 +167,7 @@ void main() {
     expect(judge('We start.', 1), Language.english);
     expect(judge('Oru', 1), Language.unsure);
     expect(judge('Shall we start', 7), Language.unsure, reason: 'few words');
-    expect(judge('', 1), Language.english, reason: 'nothing to improve');
+    expect(judge('', 8), Language.unsure, reason: 'nothing written');
   });
 
   test('Malayalam that got stuck is shortened, and words get times', () {

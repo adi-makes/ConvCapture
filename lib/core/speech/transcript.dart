@@ -44,8 +44,8 @@ class Line {
   };
 }
 
-/// A stretch that may be Malayalam, still to be heard again. [sure] when the
-/// English model clearly heard something else.
+/// A stretch that may be Malayalam, still to be heard again. [sure] when it is:
+/// others are first judged by their sound.
 typedef Again = ({Duration start, Duration end, bool sure});
 
 class Transcript {
@@ -86,6 +86,10 @@ class Transcript {
         doneUntil: end,
         again: [...again, ...toHear],
       );
+
+  /// With only the stretches that turned out to be worth hearing again.
+  Transcript judged(List<Again> toHear) =>
+      Transcript(lines: lines, doneUntil: doneUntil, again: toHear);
 
   /// With [better] lines for a stretch that was heard again. Without any, the
   /// first guess stays: that beats a silent gap.

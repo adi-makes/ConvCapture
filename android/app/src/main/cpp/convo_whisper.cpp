@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "whisper.h"
 
@@ -46,3 +47,38 @@ EXPORT char *convo_hear(void *context, const float *samples, int count, int thre
 EXPORT void convo_free(char *text) { free(text); }
 
 EXPORT void convo_close(void *context) { whisper_free(static_cast<whisper_context *>(context)); }
+
+/**
+ * Opens a model for convo_indian that looks at 10 seconds instead of 30. whisper.cpp takes that only from a
+ * transcription, so this writes one word of silence.
+ */
+EXPORT void *convo_open_detector(const char *path, int threads) {
+    auto *whisper = static_cast<whisper_context *>(convo_open(path));
+    if (!whisper) return nullptr;
+    auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    params.language = "en";
+    params.n_threads = threads;
+    params.print_progress = params.print_realtime = params.print_timestamps = params.print_special = false;
+    params.max_tokens = 1;
+    params.single_segment = true;
+    params.temperature_inc = 0;
+    params.audio_ctx = 512;
+    const std::vector<float> silence(WHISPER_SAMPLE_RATE);
+    if (whisper_full(whisper, params, silence.data(), static_cast<int>(silence.size())) == 0) return whisper;
+    whisper_free(whisper);
+    return nullptr;
+}
+
+/** How much more it sounds like an Indian language than English, 0 to 1, or -1 if that failed. */
+EXPORT float convo_indian(void *context, const float *samples, int count, int threads) {
+    auto *whisper = static_cast<whisper_context *>(context);
+    if (whisper_pcm_to_mel(whisper, samples, count, threads) != 0) return -1;
+    std::vector<float> chances(whisper_lang_max_id() + 1);
+    if (whisper_lang_auto_detect(whisper, 0, threads, chances.data()) < 0) return -1;
+    // The model often takes Malayalam for one of its neighbours.
+    float indian = 0;
+    for (const char *code : {"ml", "ta", "te", "kn", "hi", "mr", "gu", "bn", "pa", "si", "ne", "ur", "sa", "sd", "as"})
+        indian += chances[whisper_lang_id(code)];
+    const float english = chances[whisper_lang_id("en")];
+    return indian / (indian + english + 1e-9f);
+}

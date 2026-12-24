@@ -10,6 +10,7 @@ Exact files, addresses and checksums: [tool/models.json](../tool/models.json). A
 | Recognising speakers | 3D-Speaker CAM++ | 30 MB | Apache-2.0, confirmed on its ModelScope page and in the 3D-Speaker project |
 | Malayalam | Whisper Small Malayalam (vrclc), q5_0 | 175 MB | Apache-2.0 |
 | Telling English from Malayalam | CMU Pronouncing Dictionary | 4 MB | BSD-2-Clause |
+| Hearing whether speech is Malayalam | Whisper base, q5_1 | 60 MB | MIT |
 | Runtime for Malayalam | whisper.cpp 1.9.6 | 2 MB per processor type | MIT |
 | Runtime for the rest | sherpa-onnx | | Apache-2.0 |
 
@@ -114,7 +115,25 @@ The last column uses plain 25-second blocks for every model, so Parakeet scores 
 | English meeting, far | 90% | 100% | 100% |
 | Malayalam | 0% | 32% | 62% |
 
-The app draws the line at 75%. Speech with fewer words than seconds is also tried as Malayalam, but only within 30 seconds of clear Malayalam. On the whole 17-minute English meeting nothing was taken for Malayalam, and its scores did not change. Whisper tiny's own language detection was worse: it took far English for Norwegian, Welsh and Korean.
+The app draws the line at 75%. **Words alone are not enough:** in the first real recording the English model wrote nothing at all for the Malayalam, so there were no odd words to notice. Parts with fewer than two words a second are therefore also judged by their sound, with Whisper base's language detection.
+
+Share of parts sent to the Malayalam model. "Roomy" adds computer-made echo and noise, like a phone on a table. 30 to 45 parts per row:
+
+| Speech | Words only (first version) | Words, then sound |
+|---|---|---|
+| Malayalam, clear, 8 s | 82% | 100% |
+| Malayalam, roomy, 8 s | 25% | 75%, or 85% close to clear Malayalam |
+| Malayalam, roomy, 4 s | 8% | 48%, or 60% |
+| Malayalam-English, computer-made | 67% | 97% |
+| English meeting, far and near | 0% | 0% |
+| English, Indian speaker, roomy | 0% | 0% |
+
+- The sound must be more like an Indian language than English (over 50%), or over 15% within 30 seconds of clear Malayalam. All Indian languages count, because the model often takes Malayalam for a neighbour.
+- It looks at 10 seconds instead of 30: just as accurate, four times faster.
+- Whisper tiny missed far more roomy Malayalam (60% against 80% for base).
+- On the whole 17-minute English meeting nothing was taken for Malayalam: still 28.2% of words wrong, and 82.2% of words given the right name.
+
+**Roomy Malayalam is now found, but the text is still poor.** With added echo and noise many words are wrong. Speaking close to the phone helps.
 
 **whisper.cpp, not sherpa-onnx.** sherpa-onnx stops after about 6 word pieces a second; Malayalam needs about 25, so sentences were cut short. Adding silence got around that, at half real time on the laptop.
 

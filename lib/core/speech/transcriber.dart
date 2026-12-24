@@ -39,6 +39,13 @@ class Finished extends Piece {
   final List<Again> again;
 }
 
+/// Which of the stretches to hear [again] are Malayalam. The rest were English.
+class Judged extends Piece {
+  const Judged(this.again, super.progress);
+
+  final List<Again> again;
+}
+
 /// Lines for a [stretch] that was heard again. None if nothing better came.
 class HeardAgain extends Piece {
   const HeardAgain(this.stretch, this.lines, super.progress);
@@ -51,6 +58,7 @@ class HeardAgain extends Piece {
 Transcript addPiece(Transcript to, Piece piece) => switch (piece) {
   Preparing() => to,
   Finished() => to.extended(piece.end, piece.lines, piece.again),
+  Judged() => to.judged(piece.again),
   HeardAgain() => to.improved(piece.stretch, piece.lines),
 };
 
@@ -62,7 +70,7 @@ abstract interface class Transcriber {
   /// matches are named; use it when someone gave no sample.
   ///
   /// English comes first. Parts that may not be English are given as
-  /// [Again], and transcribed as Malayalam at the end. [waiting] are such
+  /// [Again], judged by their sound, and transcribed as Malayalam at the end. [waiting] are such
   /// parts from an earlier, interrupted run. [names] count as English words.
   Stream<Piece> transcribe(
     String wavPath, {
@@ -160,6 +168,7 @@ Future<void> _work(_Job job) async {
 
   final audio = LeveledAudio(job.wav);
   OfflineRecognizer? recognizer;
+  MalayalamDetector? detector;
   Malayalam? malayalam;
   SpeakerNamer? namer;
   try {
@@ -185,11 +194,8 @@ Future<void> _work(_Job job) async {
     // How much Malayalam there is shows only on the way: assume the rest is
     // like the part already heard. Never goes back.
     double progress() {
-      final malayalam = waiting
-          .where((w) => w.sure)
-          .fold(0, (sum, w) => sum + _sample(w.end - w.start));
-      final expected = done == 0 ? malayalam : malayalam * total / done;
-      final all = total + _slower * expected;
+      final later = _later(waiting);
+      final all = total + (done == 0 ? later : later * total / done);
       final part = all == 0 ? 1.0 : done / all;
       return best = max(best, min(1, _preparing + (1 - _preparing) * part));
     }
@@ -280,24 +286,37 @@ Future<void> _work(_Job job) async {
     // One large model in memory at a time.
     recognizer?.free();
     recognizer = null;
-    // Mumbled English is unsure too. Only trust it to be Malayalam when someone
-    // clearly spoke that around the same time.
-    const near = Duration(seconds: 30);
-    final likely = {
-      for (final w in waiting)
-        if (waiting.any(
-          (s) => s.sure && s.start < w.end + near && s.end > w.start - near,
-        ))
-          w,
-    };
-    final length = likely.fold(0, (sum, w) => sum + _sample(w.end - w.start));
-    var heard = 0;
-    if (likely.isNotEmpty) malayalam = Malayalam('${job.models}/malayalam.bin');
-    for (final stretch in waiting) {
-      if (!likely.contains(stretch)) {
-        job.reply.send(HeardAgain(stretch, const [], best));
-        continue;
+    final before = best;
+    if (waiting.any((w) => !w.sure)) {
+      final all = _later(waiting);
+      final sounds = <Again, double>{};
+      var judged = 0;
+      detector = MalayalamDetector('${job.models}/languages.bin');
+      for (final w in waiting.where((w) => !w.sure)) {
+        await Future<void>.delayed(Duration.zero);
+        if (stopped) return;
+        final (from, to) = (_sample(w.start), _sample(w.end));
+        sounds[w] = detector.judge(audio.read(from, to));
+        judged += to - from;
+        best = before + (1 - before) * judged / all;
+        job.reply.send(Preparing(best));
       }
+      detector.close();
+      detector = null;
+      final kept = malayalamIn(waiting, sounds);
+      waiting
+        ..clear()
+        ..addAll(kept);
+      job.reply.send(Judged(kept, best));
+    }
+
+    final length = _later(waiting);
+    final judgedAt = best;
+    var heard = 0;
+    if (waiting.isNotEmpty) {
+      malayalam = Malayalam('${job.models}/malayalam.bin');
+    }
+    for (final stretch in waiting) {
       await Future<void>.delayed(Duration.zero);
       if (stopped) return;
       final (:start, :end, sure: _) = stretch;
@@ -308,18 +327,44 @@ Future<void> _work(_Job job) async {
         end: end,
         speakerAt: namer?.name(speech),
       );
-      heard += _sample(end - start);
+      heard += _later([stretch]);
       job.reply.send(
-        HeardAgain(stretch, lines, best + (1 - best) * heard / length),
+        HeardAgain(stretch, lines, judgedAt + (1 - judgedAt) * heard / length),
       );
     }
   } finally {
     recognizer?.free();
+    detector?.close();
     malayalam?.close();
     namer?.free();
     audio.close();
     control.close();
   }
+}
+
+/// How long the second look at these takes, as samples of English.
+int _later(List<Again> waiting) => waiting.fold(
+  0,
+  (sum, w) => sum + (w.sure ? _slower : 1) * _sample(w.end - w.start),
+);
+
+/// The stretches that are Malayalam, by how each of the unsure ones [sounds].
+/// A weaker sign is enough close to clear Malayalam. See docs/MODELS.md.
+List<Again> malayalamIn(List<Again> waiting, Map<Again, double> sounds) {
+  const near = Duration(seconds: 30);
+  final clear = [
+    for (final w in waiting)
+      if (w.sure || sounds[w]! > .5) w,
+  ];
+  return [
+    for (final w in waiting)
+      if (clear.contains(w) ||
+          sounds[w]! > .15 &&
+              clear.any(
+                (c) => c.start < w.end + near && c.end > w.start - near,
+              ))
+        (start: w.start, end: w.end, sure: true),
+  ];
 }
 
 SpeakerNamer _namer(_Job job) {

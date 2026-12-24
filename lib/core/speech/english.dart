@@ -28,8 +28,9 @@ class EnglishWords {
     final known = words.where(_known.contains).length;
     final fits = known >= _enough * words.length;
     if (words.length >= 3 && !fits) return Language.other;
-    // Malayalam often gives far fewer words than were said.
-    if (seconds >= 3 && words.length < seconds) return Language.unsure;
-    return fits ? Language.english : Language.unsure;
+    // Malayalam often gives few words, or none, and those can all be English.
+    return fits && words.length >= 2 * seconds
+        ? Language.english
+        : Language.unsure;
   }
 }

@@ -29,6 +29,10 @@ Licensed under the Apache License 2.0, below.
 https://huggingface.co/vrclc/Whisper-small-Malayalam
 Changes: converted for whisper.cpp and reduced to 5-bit precision.
 
+Whisper base, by OpenAI. MIT License, Copyright (c) 2022 OpenAI. The same terms as whisper.cpp, below.
+https://github.com/openai/whisper
+Changes: converted and reduced to 5-bit precision by the whisper.cpp project.
+
 whisper.cpp
 MIT License
 

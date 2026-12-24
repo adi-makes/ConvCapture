@@ -10,6 +10,63 @@ import 'transcript.dart';
 
 typedef _Hear = Pointer<Utf8> Function(Pointer<Void>, Pointer<Float>, int, int);
 
+DynamicLibrary _open() {
+  if (Platform.isWindows) return DynamicLibrary.open('convo_whisper.dll');
+  // Running the fast one on an older processor would end the app.
+  final processor = File('/proc/cpuinfo').readAsStringSync();
+  final fast = processor.contains('asimddp') && processor.contains('asimdhp');
+  return DynamicLibrary.open(
+    fast ? 'libconvo_whisper_fast.so' : 'libconvo_whisper.so',
+  );
+}
+
+void _close(DynamicLibrary library, Pointer<Void> model) => library
+    .lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>(
+      'convo_close',
+    )(model);
+
+/// Tells by the sound whether speech is Malayalam. Needed where the English
+/// model wrote little or nothing: a small Whisper model, through whisper.cpp.
+class MalayalamDetector {
+  MalayalamDetector(String model) : _library = _open() {
+    final path = model.toNativeUtf8();
+    try {
+      _model = _library
+          .lookupFunction<
+            Pointer<Void> Function(Pointer<Utf8>, Int32),
+            Pointer<Void> Function(Pointer<Utf8>, int)
+          >('convo_open_detector')(path, 4);
+    } finally {
+      malloc.free(path);
+    }
+    if (_model == nullptr) throw StateError('The language model did not open');
+  }
+
+  final DynamicLibrary _library;
+  late final Pointer<Void> _model;
+
+  late final _indian = _library
+      .lookupFunction<
+        Float Function(Pointer<Void>, Pointer<Float>, Int32, Int32),
+        double Function(Pointer<Void>, Pointer<Float>, int, int)
+      >('convo_indian');
+
+  /// From 0, English, to 1, Malayalam or a language close to it.
+  double judge(Float32List speech) {
+    final samples = malloc<Float>(speech.length);
+    try {
+      samples.asTypedList(speech.length).setAll(0, speech);
+      final share = _indian(_model, samples, speech.length, 4);
+      if (share < 0) throw StateError('The language model failed');
+      return share;
+    } finally {
+      malloc.free(samples);
+    }
+  }
+
+  void close() => _close(_library, _model);
+}
+
 /// Whisper trained for Malayalam, through whisper.cpp. The native side is
 /// android/app/src/main/cpp/convo_whisper.cpp.
 class Malayalam {
@@ -41,16 +98,6 @@ class Malayalam {
         void Function(Pointer<Utf8>)
       >('convo_free');
 
-  static DynamicLibrary _open() {
-    if (Platform.isWindows) return DynamicLibrary.open('convo_whisper.dll');
-    // Running the fast one on an older processor would end the app.
-    final processor = File('/proc/cpuinfo').readAsStringSync();
-    final fast = processor.contains('asimddp') && processor.contains('asimdhp');
-    return DynamicLibrary.open(
-      fast ? 'libconvo_whisper_fast.so' : 'libconvo_whisper.so',
-    );
-  }
-
   /// Words in up to eight seconds of [speech]: the model stops writing after
   /// about nine. It gives no times, so they are spread by length.
   List<Word> hear(Float32List speech) {
@@ -74,11 +121,7 @@ class Malayalam {
     }
   }
 
-  void close() =>
-      _library.lookupFunction<
-        Void Function(Pointer<Void>),
-        void Function(Pointer<Void>)
-      >('convo_close')(_model);
+  void close() => _close(_library, _model);
 }
 
 /// The model sometimes gets stuck on a syllable or word: keeps it once.

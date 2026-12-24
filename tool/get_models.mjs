@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 const root = join(import.meta.dirname, '..');
 const cache = join(root, '.cache', 'dl');
 const out = join(root, 'assets', 'models', 'speech');
-const NEEDED = ['transcription', 'speech detection', 'speaker recognition', 'following a sentence', 'Malayalam', 'English words'];
+const NEEDED = ['transcription', 'speech detection', 'speaker recognition', 'following a sentence', 'Malayalam', 'English words', 'telling languages apart'];
 
 const sha256 = async (file) => {
   const hash = createHash('sha256');
@@ -59,7 +59,7 @@ async function install(model) {
     return;
   }
   if (!model.files) {
-    const target = join(out, basename(model.url));
+    const target = join(out, model.as ?? basename(model.url));
     if (!(await matches(target, model.archive.sha256))) copyFileSync(await download(model.url, model.archive.sha256), target);
     return;
   }
