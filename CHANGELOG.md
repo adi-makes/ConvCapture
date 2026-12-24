@@ -1,0 +1,14 @@
+# Changelog
+
+## Unreleased
+### Added
+- Consent screen: recording stays locked until everyone listed has agreed, with an optional spoken voice sample
+- Recording with the screen locked or the app swiped away; pause, marked moments, and asking again when someone joins
+- Recordings cut short by a crash are repaired and listed at the next launch
+- Conversation list with search, details and complete deletion
+- Approved design: light only, black, red and green, Inter font, floating dock
+- Internet permission removed and backups disabled, with tests that guard both
+- Clickable prototype of all version 1 screens, including spoken consent with a voice sample
+- Speech model and voice matching benchmarks on public meeting audio
+- Claude Code environment: 6 agents, 8 skills, 3 hooks, Dart and Flutter connector
+- Project documentation
