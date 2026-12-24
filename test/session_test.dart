@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'package:convocapture/core/audio/wav.dart';
 import 'package:convocapture/core/providers.dart';
 import 'package:convocapture/core/sessions/session.dart';
 import 'package:convocapture/core/sessions/session_store.dart';
+import 'package:convocapture/core/speech/transcription.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +17,7 @@ void main() {
   late Directory dir;
   late SessionStore store;
   late FakeRecorder recorder;
+  late FakeTranscriber transcriber;
   late ProviderContainer container;
 
   CurrentSessionNotifier current() =>
@@ -25,14 +28,18 @@ void main() {
     dir = Directory.systemTemp.createTempSync('convocapture');
     store = SessionStore(dir.path);
     recorder = FakeRecorder();
+    transcriber = FakeTranscriber();
     container = ProviderContainer(
       overrides: [
         storeProvider.overrideWithValue(store),
         recorderProvider.overrideWithValue(recorder),
+        transcriberProvider.overrideWithValue(transcriber),
+        speechHostProvider.overrideWithValue(FakeSpeechHost()),
       ],
     );
   });
-  tearDown(() {
+  tearDown(() async {
+    await container.read(transcriptionProvider.notifier).hold();
     container.dispose();
     dir.deleteSync(recursive: true);
   });
@@ -161,6 +168,107 @@ void main() {
       await interrupted('a', audioBytes: 32000);
       expect(await store.loadAll(keepId: 'a', rescue: true), isEmpty);
       expect((await store.load('a'))!.state, SessionState.recording);
+    });
+  });
+
+  group('transcripts', () {
+    TranscriptionNotifier writer() =>
+        container.read(transcriptionProvider.notifier);
+
+    Future<void> recorded(String id, {int attempts = 0}) => store.save(
+      Session(
+        id: id,
+        createdAt: DateTime(2026, 1, int.parse(id)),
+        state: SessionState.recorded,
+        attempts: attempts,
+      ),
+    );
+    Future<void> until(FutureOr<bool> Function() ready) async {
+      for (var i = 0; i < 200; i++) {
+        if (await ready()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      fail('Timed out');
+    }
+
+    test('are written oldest first and saved piece by piece', () async {
+      await recorded('1');
+      await recorded('2');
+      unawaited(writer().next());
+      await until(() => transcriber.running);
+      expect(transcriber.path, store.audio('1').path);
+      transcriber.piece(5, 'One.');
+      await until(() async => await store.loadTranscript('1') != null);
+      expect((await store.load('1'))!.state, SessionState.recorded);
+      transcriber.finish();
+      await until(() => transcriber.path == store.audio('2').path);
+      expect((await store.load('1'))!.state, SessionState.ready);
+      transcriber.finish();
+      await until(() => container.read(transcriptionProvider) == null);
+    });
+
+    test('give way to a recording, then continue where they were', () async {
+      await recorded('1');
+      unawaited(writer().next());
+      await until(() => transcriber.running);
+      transcriber.piece(5, 'One.');
+      await until(() async => await store.loadTranscript('1') != null);
+
+      await setUpPeople();
+      for (final p in session().people) {
+        await current().agree(p.id, hasVoice: false);
+      }
+      await current().start();
+      expect(recorder.calls, contains('start'));
+      await until(() => container.read(transcriptionProvider) == null);
+      expect(transcriber.running, isFalse);
+      expect((await store.load('1'))!.attempts, 0);
+
+      await current().discard();
+      await until(() => transcriber.running);
+      expect(transcriber.from, const Duration(seconds: 5));
+      transcriber
+        ..piece(9, 'Two.')
+        ..finish();
+      await until(
+        () async => (await store.load('1'))!.state == SessionState.ready,
+      );
+      final lines = (await store.loadTranscript('1'))!.lines;
+      expect(lines.map((l) => l.text), ['One.', 'Two.']);
+    });
+
+    test('that keep crashing the app are given up, then retried', () async {
+      await recorded('1', attempts: 2);
+      await writer().next();
+      final failed = (await store.load('1'))!;
+      expect(failed.state, SessionState.failed);
+      expect(transcriber.running, isFalse);
+      unawaited(writer().retry(failed));
+      await until(() => transcriber.running);
+      transcriber.finish();
+      await until(
+        () async => (await store.load('1'))!.state == SessionState.ready,
+      );
+    });
+
+    test('that fail say so', () async {
+      await recorded('1');
+      unawaited(writer().next());
+      await until(() => transcriber.running);
+      transcriber.fail();
+      await until(
+        () async => (await store.load('1'))!.state == SessionState.failed,
+      );
+    });
+
+    test('leave nothing when deleted half way', () async {
+      await recorded('1');
+      unawaited(writer().next());
+      await until(() => transcriber.running);
+      transcriber.piece(5, 'One.');
+      await container.read(sessionsProvider.notifier).delete('1');
+      await until(() => container.read(transcriptionProvider) == null);
+      expect(Directory('${dir.path}/sessions').listSync(), isEmpty);
     });
   });
 

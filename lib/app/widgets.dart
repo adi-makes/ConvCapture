@@ -161,6 +161,7 @@ class GroupLabel extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
     child: Semantics(
+      container: true,
       header: true,
       child: Text(text, style: inter(15, weight: 600, color: Palette.gray)),
     ),
@@ -244,7 +245,9 @@ class GroupRow extends StatelessWidget {
       ),
     );
     if (onTap == null) return MergeSemantics(child: row);
-    return Press(onTap: onTap, shrink: false, child: row);
+    return MergeSemantics(
+      child: Press(onTap: onTap, shrink: false, child: row),
+    );
   }
 }
 

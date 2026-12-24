@@ -45,6 +45,8 @@ That is a tie in practice. v2 was chosen because it is English-only and NVIDIA's
 
 Decision: ask for about 5 seconds. This is a small best-case test: one meeting, four people, and only lines where nobody talked over anyone else. Repeat it with `python tool/bench/voices.py`.
 
+**The app's own code** on the same far recording: 28.0% wrong, 17.8% missed, 72 seconds for 17 minutes, 1.5 GB at peak, on the laptop. That matches the 27.4% above. Stopping half way and resuming gives identical text.
+
 ## How to read these numbers
 - Expect roughly one word in four to be wrong, missing or extra with a phone on the table in a lively group. It is better when people are close and take turns. The transcript is a readable draft, which is why editing and replay matter.
 - The test is strict. People talk over each other, and the reference includes half-words and asides that nobody would miss.
@@ -54,6 +56,9 @@ Decision: ask for about 5 seconds. This is a small best-case test: one meeting, 
 A tester had reported that another int8 file, Parakeet v3, loses most distant speech. Neither file tested here did.
 
 ## Repeat the test
+The app's own code: `dart run tool/bench/app_pipeline.dart <wav> assets/models/speech <output.json>`.
+
+To compare models:
 1. Download the archives in `tool/models.json` and unpack Parakeet to `.cache/models/v2`. Put `silero_vad.onnx` in `.cache/dl`.
 2. From the [AMI corpus](https://groups.inf.ed.ac.uk/ami/download/) (CC BY 4.0), save `ES2004a.Mix-Headset.wav` as `.cache/dl/near.wav` and `ES2004a.Array1-01.wav` as `.cache/dl/far.wav`. Unpack the manual annotations to `.cache/ami`.
 3. Create the environment with `python -m venv .cache/venv`, then install `sherpa-onnx` and `numpy` in it.

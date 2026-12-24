@@ -2,9 +2,12 @@ import 'dart:io';
 
 import 'package:convocapture/app/app.dart';
 import 'package:convocapture/core/audio/recorder.dart';
+import 'package:convocapture/core/audio/player.dart';
 import 'package:convocapture/core/providers.dart';
 import 'package:convocapture/core/sessions/session.dart';
 import 'package:convocapture/core/sessions/session_store.dart';
+import 'package:convocapture/core/speech/transcript.dart';
+import 'package:convocapture/core/speech/transcription.dart';
 import 'package:convocapture/features/consent/consent_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +33,14 @@ class MemoryStore extends SessionStore {
       deletedVoices.add(personId);
   @override
   Future<List<Session>> loadAll({String? keepId, bool rescue = false}) async =>
-      sessions.values.where((s) => s.state == SessionState.recorded).toList();
+      sessions.values.where((s) => s.finished).toList();
+
+  final transcripts = <String, Transcript>{};
+  @override
+  Future<void> saveTranscript(String id, Transcript t) async =>
+      transcripts[id] = t;
+  @override
+  Future<Transcript?> loadTranscript(String id) async => transcripts[id];
 }
 
 class QuietRecorder extends FakeRecorder {
@@ -50,6 +60,8 @@ class QuietRecorder extends FakeRecorder {
 void main() {
   late QuietRecorder recorder;
   late MemoryStore store;
+  late FakeTranscriber transcriber;
+  late FakePlayer player;
 
   // Widget tests draw text in a blocky font unless Inter is loaded.
   setUpAll(() async {
@@ -62,6 +74,8 @@ void main() {
   Future<void> open(WidgetTester tester, {double textScale = 1}) async {
     recorder = QuietRecorder();
     store = MemoryStore();
+    transcriber = FakeTranscriber();
+    player = FakePlayer();
     tester.view.physicalSize = const Size(393, 851);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -72,6 +86,9 @@ void main() {
         overrides: [
           recorderProvider.overrideWithValue(recorder),
           storeProvider.overrideWithValue(store),
+          transcriberProvider.overrideWithValue(transcriber),
+          speechHostProvider.overrideWithValue(FakeSpeechHost()),
+          playerProvider.overrideWithValue(player),
         ],
         child: const ConvoCaptureApp(),
       ),
@@ -136,8 +153,33 @@ void main() {
 
       await tester.tap(find.text('Stop'));
       await tester.pumpAndSettle();
-      expect(store.sessions.values.single.state, SessionState.recorded);
-      expect(find.text('Everyone who agreed'), findsOneWidget);
+      expect(find.text('Writing your transcript'), findsNothing);
+      expect(find.text('Getting ready'), findsOneWidget);
+
+      transcriber.piece(5, 'So the hall is free.', progress: .5);
+      await tester.pumpAndSettle();
+      expect(find.text('Writing your transcript'), findsOneWidget);
+      transcriber.piece(9, 'I can bring two irons.');
+      transcriber.finish();
+      await tester.pumpAndSettle();
+      expect(store.sessions.values.single.state, SessionState.ready);
+
+      // Play from a line, then correct it.
+      await tester.tap(find.text('I can bring two irons.'));
+      await tester.pumpAndSettle();
+      expect(player.playedFrom, const Duration(seconds: 5));
+      await tester.ensureVisible(find.text('Fix the text'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fix the text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'I can bring 2 irons.');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('I can bring 2 irons.'), findsOneWidget);
+      final saved = store.transcripts.values.single.lines;
+      expect(saved.first.text, 'So the hall is free.');
+      expect(saved.last.edited, isTrue);
     });
   }
 

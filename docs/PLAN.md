@@ -8,7 +8,7 @@
 | 1a. Screen design | The user approves [the prototype](design/prototype.html) | Done: version 2 approved 2026-12-24 |
 | 1b. Speech model | Accuracy compared on a computer; speed and memory checked on the phone | Computer part done; phone part waiting |
 | 2. Recording | Consent with voice samples, recording and recovery survive a locked screen, a call and a force-close | Built. Locked screen, force-close and swiping away pass on the emulator; real voices and a real call need the phone |
-| 3. Transcription | A real discussion becomes an editable transcript with replay and search | Not started |
+| 3. Transcription | A real discussion becomes an editable transcript with replay and search | Built. Works on the emulator with real meeting audio; phone speed and memory not measured |
 | 4. Speakers and sharing | A 3+ speaker session is named from the voice samples and shared | Not started |
 | 5. Release | Signed APK; a non-technical person is set up in under 5 minutes | Not started |
 
@@ -36,4 +36,6 @@ All free and on the phone.
 | 2026-12-24 | Each person gives a short voice sample when agreeing | Names the speakers automatically; the spoken sentence also records consent. Skippable, and deleted with the conversation |
 | 2026-12-24 | Own small Kotlin recorder instead of the `record` package | One WAV file across pauses, crash repair, a true microphone-off pause and call detection, with one dependency fewer |
 | 2026-12-24 | Android 10 or newer | Needed to detect a call silencing the microphone, so silence is never saved as if it were speech |
+| 2026-12-24 | Models are packed compressed and unpacked on first use | Smaller download; the speech engine needs real files. Uses about 1.2 GB of storage in total |
+| 2026-12-24 | Transcripts give way to a new recording | A phone may not manage both, and a lost recording cannot be repeated |
 | 2026-12-24 | One folder of files per session; no database or router package | Easy recovery and complete deletion; four screens do not need more |

@@ -2,6 +2,7 @@ package app.convocapture
 
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
@@ -19,16 +20,26 @@ import java.io.File
 
 /** Connects lib/core/audio/recorder.dart to the native recorder. */
 class MainActivity : FlutterActivity() {
-    private var sample: WavRecorder? = null
     private var asking: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val messenger = flutterEngine.dartExecutor.binaryMessenger
-        MethodChannel(messenger, "convocapture/recorder").setMethodCallHandler(::handle)
-        EventChannel(messenger, "convocapture/recording").setStreamHandler(Ticker { status() })
-        EventChannel(messenger, "convocapture/sample").setStreamHandler(Ticker { describe(sample, null) })
+        // Answered by whichever activity is current; the engine outlives it.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "convocapture/recorder").setMethodCallHandler(::handle)
     }
+
+    /**
+     * One engine for the life of the process, so a transcript keeps being written after the app is
+     * swiped away, and reopening returns to the same screen.
+     */
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        engine ?: FlutterEngine(context.applicationContext).also {
+            engine = it
+            val messenger = it.dartExecutor.binaryMessenger
+            EventChannel(messenger, "convocapture/recording").setStreamHandler(Ticker { status() })
+            EventChannel(messenger, "convocapture/sample").setStreamHandler(Ticker { describe(sample, null) })
+            EventChannel(messenger, "convocapture/player").setStreamHandler(Ticker(Player::status))
+        }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -77,6 +88,22 @@ class MainActivity : FlutterActivity() {
                 result.success(ms)
             }
             "status" -> result.success(status())
+            "modelDir" -> SpeechModels.unpack(applicationContext) { dir, error ->
+                if (dir != null) result.success(dir) else result.error(error ?: "failed", null, null)
+            }
+            "working" -> {
+                ProcessingService.show(applicationContext, call.arguments as Int?)
+                result.success(null)
+            }
+            "play" -> result.success(Player.play(call.argument<String>("path")!!, call.argument<Int>("ms")!!))
+            "playerPause" -> {
+                Player.pause()
+                result.success(null)
+            }
+            "playerClose" -> {
+                Player.close()
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
@@ -96,17 +123,6 @@ class MainActivity : FlutterActivity() {
             result.error("failed", null, null)
         }
     }
-
-    private fun status() = describe(RecordingService.recorder, RecordingService.sessionId)
-
-    private fun describe(r: WavRecorder?, id: String?): Map<String, Any?> = mapOf(
-        "active" to (r != null),
-        "recording" to (r?.recording == true),
-        "ms" to (r?.durationMs ?: 0L),
-        "level" to (r?.level ?: 0.0),
-        "reason" to r?.reason,
-        "id" to id,
-    )
 
     private fun granted(permission: String) = checkSelfPermission(permission) == PERMISSION_GRANTED
 
@@ -134,6 +150,22 @@ class MainActivity : FlutterActivity() {
         sample?.stop()
         sample = null
         super.onStop()
+    }
+
+    private companion object {
+        var engine: FlutterEngine? = null
+        var sample: WavRecorder? = null
+
+        fun status() = describe(RecordingService.recorder, RecordingService.sessionId)
+
+        fun describe(r: WavRecorder?, id: String?): Map<String, Any?> = mapOf(
+            "active" to (r != null),
+            "recording" to (r?.recording == true),
+            "ms" to (r?.durationMs ?: 0L),
+            "level" to (r?.level ?: 0.0),
+            "reason" to r?.reason,
+            "id" to id,
+        )
     }
 
     /** Sends the current status ten times a second while someone is listening. */

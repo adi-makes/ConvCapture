@@ -7,6 +7,7 @@ import 'app/app.dart';
 import 'core/audio/recorder.dart';
 import 'core/providers.dart';
 import 'core/sessions/session_store.dart';
+import 'core/speech/transcription.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,6 +15,9 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks([
       'Inter',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    yield LicenseEntryWithLineBreaks([
+      'Speech models',
+    ], await rootBundle.loadString('assets/licences/speech-models.txt'));
   });
   final container = ProviderContainer(
     overrides: [
@@ -27,6 +31,8 @@ Future<void> main() async {
   final running = await container
       .read(currentSessionProvider.notifier)
       .reconnect();
+  // Finishes transcripts that were interrupted.
+  container.read(transcriptionProvider.notifier).next();
   runApp(
     UncontrolledProviderScope(
       container: container,

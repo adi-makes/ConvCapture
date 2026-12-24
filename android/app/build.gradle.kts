@@ -15,7 +15,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.convocapture"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -28,6 +27,10 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
+
+    // The speech models (see tool/get_models.mjs) are only packed into release builds: they add
+    // minutes to a build. For debug builds, tool/push_models.mjs copies them to the emulator.
+    sourceSets.getByName("release").assets.srcDir("../../assets/models")
 
     buildTypes {
         release {

@@ -1,6 +1,6 @@
 # Design
 
-Clickable prototype: [prototype.html](design/prototype.html) (open in a browser). **Status: version 2, approved 2026-12-24 and built** for consent, recording and the conversation list. The transcript, processing and sharing screens exist only in the prototype.
+Clickable prototype: [prototype.html](design/prototype.html) (open in a browser). **Status: version 2, approved 2026-12-24 and built** except speaker names and sharing, which exist only in the prototype. Tapping a line plays it and shows "Fix the text".
 
 ## Idea
 Minimal and Apple-inspired: large titles, grouped lists, a floating dock, bottom sheets and quiet motion. One clear action per screen, so nobody needs instructions. Light mode only.

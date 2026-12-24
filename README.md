@@ -2,7 +2,7 @@
 
 Record a conversation with everyone's agreement, and get a transcript you can read, correct and share. It works without internet, and nothing leaves the phone unless you share it.
 
-**Status: in development.** Consent, voice samples and recording work on the emulator and still need checking on a real phone. There is no transcript yet. Needs Android 10 or newer. See [the plan](docs/PLAN.md).
+**Status: in development.** Consent, recording and English transcripts work on the emulator and still need checking on a real phone. Speaker names and sharing are not built yet. Needs Android 10 or newer and about 1.2 GB of free space. See [the plan](docs/PLAN.md).
 
 ## What version 1 will do
 - Collect agreement from each person before recording can start

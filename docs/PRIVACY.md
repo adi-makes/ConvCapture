@@ -9,6 +9,7 @@ These are the promises version 1 makes. "Enforced" means a check exists today; "
 | Nobody is recorded before agreeing | Start is locked until every listed person agrees; names and times are saved with the session | Enforced by `test/session_test.dart` |
 | Voice samples are taken only after a person agrees, and can be skipped | The microphone opens after the "I agree" tap | Enforced by `test/consent_flow_test.dart` |
 | Voice samples are used only to name speakers in that one conversation | Stored in its folder, never reused for other conversations, never in a shared file | Storage built; naming and sharing planned, phases 3 and 4 |
+| Transcripts are written on the phone | The speech model is inside the app, which has no internet permission | Built, checked on the emulator |
 | Everyone can see it is on | Full-screen red display and a notification while recording (Android lets people refuse or swipe it away) | Built, checked on the emulator |
 | People can change their mind | Stop and delete from the recording screen | Built |
 | Deleting removes everything | The session folder, including voice samples, and temporary files are removed | Enforced by `test/session_test.dart` |

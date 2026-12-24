@@ -13,6 +13,7 @@ dependencies:
     sdk: flutter
   flutter_riverpod: ^3.5.0
   material_ui: ^1.1.0
+  sherpa_onnx: ^2.0.4
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -22,6 +23,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/OFL.txt
+    - assets/licences/speech-models.txt
   fonts:
     - family: Inter
       fonts:

@@ -2,6 +2,8 @@
 
 ## Unreleased
 ### Added
+- English transcripts written on the phone, saved piece by piece and resumed after interruptions
+- Replay from any line, corrections, marked moments, and search inside transcripts
 - Consent screen: recording stays locked until everyone listed has agreed, with an optional spoken voice sample
 - Recording with the screen locked or the app swiped away; pause, marked moments, and asking again when someone joins
 - Recordings cut short by a crash are repaired and listed at the next launch

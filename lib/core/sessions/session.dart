@@ -1,5 +1,6 @@
-/// `consent` sessions are drafts: nothing has been recorded yet.
-enum SessionState { consent, recording, recorded }
+/// `consent` sessions are drafts: nothing has been recorded yet. `recorded` ones
+/// wait for their transcript, or are getting it now.
+enum SessionState { consent, recording, recorded, ready, failed }
 
 class Person {
   const Person({
@@ -42,6 +43,7 @@ class Session {
     this.marks = const [],
     this.duration = Duration.zero,
     this.recovered = false,
+    this.attempts = 0,
   });
 
   factory Session.fromJson(Map<String, dynamic> j) => Session(
@@ -57,6 +59,7 @@ class Session {
     ],
     duration: Duration(milliseconds: j['durationMs'] as int),
     recovered: j['recovered'] as bool? ?? false,
+    attempts: j['attempts'] as int? ?? 0,
   );
 
   final String id;
@@ -71,6 +74,13 @@ class Session {
   /// The app was killed while recording and the audio was rescued.
   final bool recovered;
 
+  /// Transcription runs that began and saved nothing. Stops a recording that
+  /// crashes the app from doing so at every launch.
+  final int attempts;
+
+  bool get finished =>
+      state != SessionState.consent && state != SessionState.recording;
+
   /// The one rule that unlocks the microphone.
   bool get everyoneAgreed => people.isNotEmpty && people.every((p) => p.agreed);
 
@@ -80,6 +90,7 @@ class Session {
     List<Duration>? marks,
     Duration? duration,
     bool? recovered,
+    int? attempts,
   }) => Session(
     id: id,
     createdAt: createdAt,
@@ -88,6 +99,7 @@ class Session {
     marks: marks ?? this.marks,
     duration: duration ?? this.duration,
     recovered: recovered ?? this.recovered,
+    attempts: attempts ?? this.attempts,
   );
 
   Map<String, dynamic> toJson() => {
@@ -98,5 +110,6 @@ class Session {
     'marks': [for (final m in marks) m.inMilliseconds],
     'durationMs': duration.inMilliseconds,
     'recovered': recovered,
+    'attempts': attempts,
   };
 }

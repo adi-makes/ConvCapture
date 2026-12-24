@@ -2,9 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../audio/wav.dart';
+import '../speech/transcript.dart';
 import 'session.dart';
 
-/// One folder per session: session.json, audio.wav and voices/.
+/// One folder per session: session.json, audio.wav, transcript.json, voices/.
 class SessionStore {
   SessionStore(String filesDir) : _root = Directory('$filesDir/sessions');
 
@@ -17,11 +18,36 @@ class SessionStore {
       File('${_dir(id).path}/voices/$personId.wav');
 
   /// Writes to a temporary file first, so a crash cannot leave half a file.
+  Future<void> _write(File file, Object json) async {
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsString(jsonEncode(json), flush: true);
+    await temp.rename(file.path);
+  }
+
   Future<void> save(Session session) async {
     await Directory('${_dir(session.id).path}/voices').create(recursive: true);
-    final temp = File('${_json(session.id).path}.tmp');
-    await temp.writeAsString(jsonEncode(session.toJson()), flush: true);
-    await temp.rename(_json(session.id).path);
+    await _write(_json(session.id), session.toJson());
+  }
+
+  File _transcript(String id) => File('${_dir(id).path}/transcript.json');
+
+  Future<void> saveTranscript(String id, Transcript transcript) =>
+      _write(_transcript(id), transcript.toJson());
+
+  /// Null if there is none yet, or it cannot be read.
+  Future<Transcript?> loadTranscript(String id) async {
+    try {
+      return Transcript.fromJson(
+        jsonDecode(await _transcript(id).readAsString())
+            as Map<String, dynamic>,
+      );
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
   }
 
   Future<Session?> load(String id) async {
@@ -59,8 +85,8 @@ class SessionStore {
       final id = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
       if (id == keepId) continue;
       final session = await load(id);
-      if (session?.state == SessionState.recorded) {
-        sessions.add(session!);
+      if (session != null && session.finished) {
+        sessions.add(session);
         continue;
       }
       if (!rescue) continue;

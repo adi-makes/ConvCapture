@@ -8,6 +8,7 @@ import '../../app/theme.dart';
 import '../../app/widgets.dart';
 import '../../core/providers.dart';
 import '../../core/sessions/session.dart';
+import '../../core/speech/transcription.dart';
 import '../session/session_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -50,10 +51,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   List<Widget> _list(List<Session> all) {
     final now = DateTime.now();
     final query = _query.trim().toLowerCase();
+    // Only read once someone searches.
+    final texts = query.isEmpty
+        ? const <String, String>{}
+        : ref.watch(transcriptTextsProvider).value ?? const {};
+    final writing = ref.watch(transcriptionProvider)?.sessionId;
     final days = <String, List<Session>>{};
     for (final s in all) {
       final day = dayName(s.createdAt, now);
-      if ('$day ${s.title} ${s.names}'.toLowerCase().contains(query)) {
+      if ('$day ${s.title} ${s.names} ${texts[s.id] ?? ''}'
+          .toLowerCase()
+          .contains(query)) {
         days.putIfAbsent(day, () => []).add(s);
       }
     }
@@ -67,7 +75,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             for (final s in sessions)
               GroupRow(
                 title: s.title,
-                detail: s.names,
+                detail: switch (s.state) {
+                  SessionState.recorded =>
+                    s.id == writing
+                        ? 'Writing the transcript'
+                        : 'Waiting for its transcript',
+                  SessionState.failed => 'No transcript yet. Tap to try again',
+                  _ => s.names,
+                },
                 trailing: Text(
                   roughLength(s.duration),
                   style: inter(15, color: Palette.gray),

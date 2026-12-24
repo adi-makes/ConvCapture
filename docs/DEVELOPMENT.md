@@ -21,6 +21,25 @@ flutter run -d emulator-5554
 
 Laptops with 16 GB of RAM: do not run the emulator, an Android build and the benchmark together.
 
+## Speech models
+The models are too large for Git. Fetch them once (about 480 MB, checked against `tool/models.json`):
+
+```powershell
+node tool/get_models.mjs
+```
+
+Release builds include them automatically. Debug builds leave them out to stay quick, so copy them to the emulator after installing the app, and again if you uninstall it:
+
+```powershell
+node tool/push_models.mjs
+```
+
+Without them a debug build says "The transcript stopped". For the phone:
+
+```powershell
+flutter build apk --release --target-platform android-arm64
+```
+
 ## Check
 
 | Command | What it does |

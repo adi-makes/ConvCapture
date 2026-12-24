@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:convocapture/core/audio/player.dart';
 import 'package:convocapture/core/audio/recorder.dart';
+import 'package:convocapture/core/speech/speech_host.dart';
+import 'package:convocapture/core/speech/transcriber.dart';
+import 'package:convocapture/core/speech/transcript.dart';
 
 /// Records which microphone calls were made, and writes a small WAV body.
 class FakeRecorder implements Recorder {
@@ -66,4 +70,64 @@ class FakeRecorder implements Recorder {
   Future<RecorderStatus> status() async => current;
   @override
   Stream<RecorderStatus> get recording => recordingEvents.stream;
+}
+
+/// Emits only what the test tells it to.
+class FakeTranscriber implements Transcriber {
+  StreamController<Piece>? _events;
+  String? path;
+  Duration? from;
+  Duration _at = Duration.zero;
+  bool get running => _events != null;
+
+  @override
+  Stream<Piece> transcribe(
+    String wavPath, {
+    required String modelDir,
+    Duration from = Duration.zero,
+  }) {
+    path = wavPath;
+    this.from = _at = from;
+    return (_events = StreamController<Piece>(
+      onCancel: () => _events = null,
+    )).stream;
+  }
+
+  void piece(int endSeconds, String text, {double progress = 1}) {
+    final end = Duration(seconds: endSeconds);
+    _events!.add(
+      Piece(
+        end: end,
+        progress: progress,
+        lines: [Line(start: _at, end: end, text: text)],
+      ),
+    );
+    _at = end;
+  }
+
+  void finish() => _events!.close();
+  void fail() => _events!.addError(StateError('model'));
+}
+
+class FakeSpeechHost implements SpeechHost {
+  @override
+  Future<String> modelDir() async => 'models';
+  @override
+  Future<void> working(double? progress) async {}
+}
+
+class FakePlayer implements Player {
+  Duration? playedFrom;
+  @override
+  Future<bool> play(String path, Duration from) async {
+    playedFrom = from;
+    return true;
+  }
+
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> close() async {}
+  @override
+  Stream<Playback> get playback => const Stream.empty();
 }

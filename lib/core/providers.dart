@@ -4,6 +4,7 @@ import 'audio/recorder.dart';
 import 'audio/wav.dart';
 import 'sessions/session.dart';
 import 'sessions/session_store.dart';
+import 'speech/transcription.dart';
 
 final recorderProvider = Provider<Recorder>((ref) => NativeRecorder());
 
@@ -27,8 +28,11 @@ class SessionsNotifier extends AsyncNotifier<List<Session>> {
   Future<void> refresh() async => state = AsyncData(await _load());
 
   Future<void> delete(String id) async {
+    final transcription = ref.read(transcriptionProvider.notifier);
+    await transcription.forget(id);
     await ref.read(storeProvider).delete(id);
     await refresh();
+    transcription.next();
   }
 }
 
@@ -41,6 +45,8 @@ final currentSessionProvider =
 class CurrentSessionNotifier extends Notifier<Session?> {
   Recorder get _recorder => ref.read(recorderProvider);
   SessionStore get _store => ref.read(storeProvider);
+  TranscriptionNotifier get _transcription =>
+      ref.read(transcriptionProvider.notifier);
 
   @override
   Session? build() => null;
@@ -54,6 +60,7 @@ class CurrentSessionNotifier extends Notifier<Session?> {
   Future<bool> reconnect() async {
     final status = await _recorder.status();
     if (!status.active || status.sessionId == null) return false;
+    _transcription.hold();
     state =
         await _store.load(status.sessionId!) ??
         Session(
@@ -121,12 +128,15 @@ class CurrentSessionNotifier extends Notifier<Session?> {
   Future<void> start() async {
     _requireConsent();
     final draft = state!;
+    // The phone cannot do both well, and the recording matters more.
+    _transcription.hold();
     // Saved first: if the app dies a moment later, the audio still has a home.
     await _save(draft.copyWith(state: SessionState.recording));
     try {
       await _recorder.start(draft.id, _store.audio(draft.id).path);
     } on RecorderException {
       await _save(draft);
+      _transcription.release();
       rethrow;
     }
   }
@@ -152,6 +162,7 @@ class CurrentSessionNotifier extends Notifier<Session?> {
     await _save(done);
     state = null;
     await ref.read(sessionsProvider.notifier).refresh();
+    _transcription.release();
     return done;
   }
 
@@ -163,5 +174,6 @@ class CurrentSessionNotifier extends Notifier<Session?> {
     await _store.delete(session.id);
     state = null;
     await ref.read(sessionsProvider.notifier).refresh();
+    _transcription.release();
   }
 }
