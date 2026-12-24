@@ -126,7 +126,11 @@ The app draws the line at 75%. Speech with fewer words than seconds is also trie
 
 Several tests ran at once, so compare times loosely. Parts are at most 8 seconds: whisper.cpp stops after 220 word pieces, about 9 seconds of Malayalam. Its automatic retries are off, because it took good Malayalam for a failure and tried each part eight times.
 
-**In the app**, on the emulator: 150 seconds of English and Malayalam took 51 to 64 seconds. Memory peaks at 1.43 GB for English, then 0.66 GB for Malayalam, because only one is loaded at a time. Not yet measured on a phone.
+**In the app**, on the emulator: 150 seconds of English and Malayalam took 51 to 64 seconds. Memory peaks at 1.43 GB for English, then 0.66 GB for Malayalam, because only one is loaded at a time.
+
+On the phone, 315 seconds of English and Malayalam took 153: about 30 for the English step, then about 120 for the stretches heard again. That step takes roughly as long as the Malayalam itself. Memory peaked at 1.20 GB, then 0.52 GB, and the phone went from 37 to 40 °C.
+
+**Known weakness:** Malayalam that happens to sound like English words stays in English letters. On the phone this happened to one of 12 Malayalam lines ("Buffalo Pittsburgh Highway ..."). A stricter limit would harm English sentences with Indian names, so decide this with real conversation.
 
 **About the test audio.** Malayalam is people reading sentences (FLEURS, CC BY 4.0). Malayalam-English is computer-made speech (CS-FLEURS, CC BY-NC 4.0, used only for testing), which sounds unnatural and is probably harder than real talk. No open recording of real Malayalam-English conversation was found: the [Manglish benchmark](https://huggingface.co/datasets/jona276/manglish-asr-benchmark) publishes only text. The word score is also harsh on the Manglish model, because it may write "police" where the answer has the same word in Malayalam letters. Real conversation is needed to know how well this works in practice.
 

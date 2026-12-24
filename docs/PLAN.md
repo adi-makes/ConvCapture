@@ -10,7 +10,7 @@
 | 2. Recording | Consent with voice samples, recording and recovery survive a locked screen, a call and a force-close | Built. Locked screen, force-close and swiping away pass on the emulator; real voices and a real call need the phone |
 | 3. Transcription | A real discussion becomes an editable transcript with replay and search | Built. Works on the phone with real meeting audio, also with the screen off |
 | 4. Speakers and sharing | A 3+ speaker session is named from the voice samples and shared | Built. Works on the emulator with a four-person meeting; real voices need the phone |
-| 4b. Malayalam | Malayalam parts of a conversation are written in Malayalam, without harming English | Built. Works on the emulator; speed on the phone and real conversation not yet checked |
+| 4b. Malayalam | Malayalam parts of a conversation are written in Malayalam, without harming English | Built. Works on the phone, faster than the recording's length; real conversation not yet checked |
 | 5. Release | Signed APK; a non-technical person is set up in under 5 minutes | Not started |
 
 Phone checks: one short session for 1b, one before release. Everything else uses the emulator.
