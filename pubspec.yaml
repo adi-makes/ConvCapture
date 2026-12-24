@@ -1,0 +1,28 @@
+name: convocapture
+description: Record a conversation with consent and turn it into text, entirely on the phone.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  cupertino_icons: ^2.0.0
+  cupertino_ui: ^1.1.8
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  material_ui: ^1.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf

@@ -1,0 +1,225 @@
+import 'dart:io';
+
+import 'package:convocapture/app/app.dart';
+import 'package:convocapture/core/audio/recorder.dart';
+import 'package:convocapture/core/providers.dart';
+import 'package:convocapture/core/sessions/session.dart';
+import 'package:convocapture/core/sessions/session_store.dart';
+import 'package:convocapture/features/consent/consent_screen.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fakes.dart';
+
+/// Keeps sessions in memory: real files do not finish in fake test time.
+class MemoryStore extends SessionStore {
+  MemoryStore() : super(Directory.systemTemp.path);
+  final sessions = <String, Session>{};
+  final deletedVoices = <String>[];
+
+  @override
+  Future<void> save(Session s) async => sessions[s.id] = s;
+  @override
+  Future<Session?> load(String id) async => sessions[id];
+  @override
+  Future<void> delete(String id) async => sessions.remove(id);
+  @override
+  Future<void> deleteVoice(String id, String personId) async =>
+      deletedVoices.add(personId);
+  @override
+  Future<List<Session>> loadAll({String? keepId, bool rescue = false}) async =>
+      sessions.values.where((s) => s.state == SessionState.recorded).toList();
+}
+
+class QuietRecorder extends FakeRecorder {
+  @override
+  Future<void> startSample(String path) async => calls.add('startSample');
+  @override
+  Future<void> start(String sessionId, String path) async {
+    calls.add('start');
+    current = RecorderStatus(
+      active: true,
+      recording: true,
+      sessionId: sessionId,
+    );
+  }
+}
+
+void main() {
+  late QuietRecorder recorder;
+  late MemoryStore store;
+
+  // Widget tests draw text in a blocky font unless Inter is loaded.
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final font = FontLoader('Inter')
+      ..addFont(rootBundle.load('assets/fonts/Inter.ttf'));
+    await font.load();
+  });
+
+  Future<void> open(WidgetTester tester, {double textScale = 1}) async {
+    recorder = QuietRecorder();
+    store = MemoryStore();
+    tester.view.physicalSize = const Size(393, 851);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recorderProvider.overrideWithValue(recorder),
+          storeProvider.overrideWithValue(store),
+        ],
+        child: const ConvoCaptureApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> add(WidgetTester tester, String name) async {
+    await tester.scrollUntilVisible(
+      find.byType(TextField),
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(ConsentScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.enterText(find.byType(TextField), name);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> speak(WidgetTester tester, int ms, {double level = .1}) async {
+    recorder.sampleEvents.add(
+      RecorderStatus(
+        active: true,
+        recording: true,
+        elapsed: Duration(milliseconds: ms),
+        level: level,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('full flow at ${scale}x text', (tester) async {
+      await open(tester, textScale: scale);
+      await tester.tap(find.text('Record'));
+      await tester.pumpAndSettle();
+      await add(tester, 'Meera');
+      expect(recorder.calls, isEmpty, reason: 'nobody has agreed yet');
+
+      await tester.tap(find.text('Start recording'));
+      await tester.pumpAndSettle();
+      expect(recorder.calls, isEmpty, reason: 'start is locked');
+
+      await tester.tap(find.bySemanticsLabel('Meera: I agree'));
+      await tester.pumpAndSettle();
+      expect(recorder.calls, ['startSample']);
+      await speak(tester, 4000, level: 0);
+      expect(find.text('Voice added'), findsNothing);
+      await speak(tester, 9000);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(find.text('Voice added'), findsOneWidget);
+
+      await tester.tap(find.text('Start recording'));
+      await tester.pumpAndSettle();
+      expect(recorder.calls.last, 'start');
+      expect(find.text('Recording'), findsOneWidget);
+      expect(find.text('Meera agreed'), findsOneWidget);
+
+      await tester.tap(find.text('Stop'));
+      await tester.pumpAndSettle();
+      expect(store.sessions.values.single.state, SessionState.recorded);
+      expect(find.text('Everyone who agreed'), findsOneWidget);
+    });
+  }
+
+  testWidgets('closing the voice sheet early is not agreeing', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Record'));
+    await tester.pumpAndSettle();
+    await add(tester, 'Meera');
+    await tester.tap(find.bySemanticsLabel('Meera: I agree'));
+    await tester.pumpAndSettle();
+    await speak(tester, 1000);
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(recorder.calls.last, 'stopSample');
+    expect(store.deletedVoices, hasLength(1));
+    expect(find.text('Agreed'), findsNothing);
+  });
+
+  testWidgets('reopening during a recording shows it', (tester) async {
+    recorder = QuietRecorder();
+    store = MemoryStore();
+    final container = ProviderContainer(
+      overrides: [
+        recorderProvider.overrideWithValue(recorder),
+        storeProvider.overrideWithValue(store),
+      ],
+    );
+    addTearDown(container.dispose);
+    await store.save(
+      Session(
+        id: 'a',
+        createdAt: DateTime(2026),
+        state: SessionState.recording,
+        people: [Person(id: 'p', name: 'Meera', agreedAt: DateTime(2026))],
+      ),
+    );
+    await recorder.start('a', '');
+    expect(
+      await container.read(currentSessionProvider.notifier).reconnect(),
+      isTrue,
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ConvoCaptureApp(recordingNow: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Meera agreed'), findsOneWidget);
+  });
+
+  testWidgets('a refused microphone explains itself', (tester) async {
+    await open(tester);
+    recorder.permission = Permission.blocked;
+    await tester.tap(find.text('Record'));
+    await tester.pumpAndSettle();
+    await add(tester, 'Meera');
+    await tester.tap(find.bySemanticsLabel('Meera: I agree'));
+    await tester.pumpAndSettle();
+    expect(find.text('The microphone is not allowed yet'), findsOneWidget);
+    expect(recorder.calls, isNot(contains('startSample')));
+    await tester.tapAt(const Offset(200, 20));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the screen says paused when a call takes over', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Record'));
+    await tester.pumpAndSettle();
+    await add(tester, 'Meera');
+    await tester.tap(find.bySemanticsLabel('Meera: I agree'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip the voice sample'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start recording'));
+    await tester.pumpAndSettle();
+    recorder.recordingEvents.add(
+      const RecorderStatus(active: true, reason: 'interrupted'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Paused'), findsOneWidget);
+    expect(find.textContaining('A call or another app'), findsOneWidget);
+  });
+}

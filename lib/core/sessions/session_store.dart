@@ -1,0 +1,90 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../audio/wav.dart';
+import 'session.dart';
+
+/// One folder per session: session.json, audio.wav and voices/.
+class SessionStore {
+  SessionStore(String filesDir) : _root = Directory('$filesDir/sessions');
+
+  final Directory _root;
+
+  Directory _dir(String id) => Directory('${_root.path}/$id');
+  File _json(String id) => File('${_dir(id).path}/session.json');
+  File audio(String id) => File('${_dir(id).path}/audio.wav');
+  File voice(String id, String personId) =>
+      File('${_dir(id).path}/voices/$personId.wav');
+
+  /// Writes to a temporary file first, so a crash cannot leave half a file.
+  Future<void> save(Session session) async {
+    await Directory('${_dir(session.id).path}/voices').create(recursive: true);
+    final temp = File('${_json(session.id).path}.tmp');
+    await temp.writeAsString(jsonEncode(session.toJson()), flush: true);
+    await temp.rename(_json(session.id).path);
+  }
+
+  Future<Session?> load(String id) async {
+    try {
+      return Session.fromJson(
+        jsonDecode(await _json(id).readAsString()) as Map<String, dynamic>,
+      );
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
+  Future<void> delete(String id) async {
+    final dir = _dir(id);
+    if (await dir.exists()) await dir.delete(recursive: true);
+  }
+
+  Future<void> deleteVoice(String id, String personId) async {
+    final file = voice(id, personId);
+    if (await file.exists()) await file.delete();
+  }
+
+  /// Finished sessions, newest first. With [rescue], which is only safe at
+  /// launch, recordings cut short by a crash are repaired and abandoned drafts
+  /// removed, except [keepId], which is still in use.
+  Future<List<Session>> loadAll({String? keepId, bool rescue = false}) async {
+    if (!await _root.exists()) return [];
+    final sessions = <Session>[];
+    await for (final entry in _root.list()) {
+      if (entry is! Directory) continue;
+      final id = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      if (id == keepId) continue;
+      final session = await load(id);
+      if (session?.state == SessionState.recorded) {
+        sessions.add(session!);
+        continue;
+      }
+      if (!rescue) continue;
+      final rescued = await _rescue(id, session, entry);
+      if (rescued != null) sessions.add(rescued);
+    }
+    return sessions..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  Future<Session?> _rescue(String id, Session? session, Directory dir) async {
+    final length = await repairWav(audio(id));
+    if (length == Duration.zero) {
+      // Nobody was recorded. Remove the names and voice samples too.
+      await delete(id);
+      return null;
+    }
+    final rescued =
+        (session ?? Session(id: id, createdAt: (await dir.stat()).modified))
+            .copyWith(
+              state: SessionState.recorded,
+              duration: length,
+              recovered: true,
+            );
+    await save(rescued);
+    return rescued;
+  }
+}
